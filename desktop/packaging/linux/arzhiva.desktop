@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ARZHIVA
+Comment=Private encrypted cloud vault powered by your Telegram account
+Exec=Arzhiva
+Icon=arzhiva
+Categories=Network;FileTransfer;
+Terminal=false

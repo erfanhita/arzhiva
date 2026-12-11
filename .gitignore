@@ -1,0 +1,39 @@
+# Build & IDE
+*.iml
+.gradle
+.idea/
+.DS_Store
+build/
+/captures
+.externalNativeBuild
+.cxx
+.kotlin
+
+# Local SDK & environment configuration
+/local.properties
+local.properties
+.env
+.env.local
+.env.*
+!.env.example
+
+# Signing keys, keystores & sensitive credentials
+*.jks
+*.keystore
+key.properties
+keystore.properties
+google-services.json
+*.p12
+*.pem
+*.key
+
+# Local databases, TDLib/TDLight sessions & logs
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+tdlib/
+tdlight/
+*.session
+*.log

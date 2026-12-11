@@ -1,0 +1,58 @@
+package com.drdisagree.teledrive.domain.pairing
+
+import com.drdisagree.teledrive.core.common.AppResult
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class DevicePairingPayload(
+    val version: Int = 1,
+    val sourceDeviceName: String,
+    val apiId: Int,
+    val apiHash: String,
+    val activeStorageChatId: Long? = null,
+    val contentKeyBase64: String? = null,
+    val conflictPolicy: String = "KEEP_BOTH",
+    val createdAtEpochMs: Long = 0L
+)
+
+data class DevicePairingHostSession(
+    val active: Boolean = false,
+    val pin: String = "",
+    val offlineToken: String = "",
+    val qrUri: String = "",
+    val endpoints: List<String> = emptyList(),
+    val tcpPort: Int = 0,
+    val includeEncryptionKey: Boolean = false,
+    val hasEncryptionKeyAvailable: Boolean = false,
+    val vpnDetected: Boolean = false,
+    val expiresAtEpochMs: Long = 0L,
+    val pairedCount: Int = 0,
+    val lastPairedDevice: String? = null,
+    val error: String? = null
+)
+
+data class DiscoveredPairingHost(
+    val deviceName: String,
+    val address: String,
+    val port: Int
+)
+
+data class DevicePairingImportResult(
+    val sourceDeviceName: String,
+    val importedEncryptionKey: Boolean,
+    val syncedVaultChatId: Long?,
+    val requiresTelegramSignIn: Boolean
+)
+
+interface DeviceSyncRepository {
+    val hostSession: StateFlow<DevicePairingHostSession>
+    val discoveredHosts: StateFlow<List<DiscoveredPairingHost>>
+    val scanning: StateFlow<Boolean>
+
+    suspend fun startHosting(includeEncryptionKey: Boolean = true): AppResult<DevicePairingHostSession>
+    fun stopHosting()
+    suspend fun scanNearbyHosts()
+    suspend fun importFromLan(address: String, port: Int, pin: String): AppResult<DevicePairingImportResult>
+    suspend fun importFromToken(token: String, pin: String): AppResult<DevicePairingImportResult>
+}

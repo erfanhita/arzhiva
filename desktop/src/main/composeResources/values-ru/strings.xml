@@ -1,0 +1,35 @@
+<resources>
+    <!-- App-wide -->
+    <string name="app_already_running">ARZHIVA уже запущен.</string>
+
+    <!-- Preview -->
+    <string name="preview_open_externally">Открыть в системном приложении</string>
+    <string name="preview_stream">Воспроизвести в системном плеере</string>
+    <string name="preview_open_failed">Не удалось открыть файл через системное приложение</string>
+
+    <!-- Transfer errors -->
+    <string name="transfer_error_key_missing">Ключ шифрования отсутствует. Восстановите его в Настройках.</string>
+    <string name="transfer_error_no_file_reference">Передача не содержит ссылки на файл</string>
+    <string name="transfer_error_file_record_missing">Запись файла отсутствует</string>
+    <string name="transfer_error_no_local_copy">Нет локальной копии для загрузки</string>
+    <string name="transfer_error_local_file_gone">Локальный файл удален</string>
+    <string name="transfer_error_upload_ended">Загрузка неожиданно завершилась</string>
+    <string name="transfer_error_upload_stalled">Загрузка перестала отвечать</string>
+    <string name="transfer_error_connection_unavailable">Не удалось подключиться к Telegram. Проверьте VPN или прокси и повторите попытку.</string>
+    <string name="transfer_error_upload_damaged">Загруженный файл не совпадает с оригиналом. Повторите загрузку.</string>
+    <string name="transfer_error_download_ended">Скачивание неожиданно завершилось</string>
+    <string name="transfer_error_download_stalled">Скачивание перестало отвечать</string>
+    <string name="transfer_error_downloaded_missing">Скачанный файл отсутствует</string>
+    <string name="transfer_error_no_remote_copy">Файл не имеет копии на сервере</string>
+    <string name="transfer_error_decryption_failed">Ошибка расшифровки</string>
+    <string name="transfer_error_save_failed">Не удалось сохранить скачанный файл</string>
+    <string name="transfer_error_verify_failed">Скачанный файл не совпадает с оригиналом. Попробуйте скачать его снова.</string>
+    <string name="transfer_error_unexpected">Передача остановилась из-за непредвиденной ошибки. Попробуйте снова.</string>
+    <string name="transfer_error_destination_full">Недостаточно свободного места в папке загрузок. Нужно %1$s.</string>
+    <string name="transfer_error_cache_full">Недостаточно свободного места для временных файлов ARZHIVA. Нужно %1$s.</string>
+    <string name="tray_open">Открыть ARZHIVA</string>
+    <string name="tray_back_up_now">Создать резервную копию</string>
+    <string name="tray_quit">Выйти</string>
+    <string name="tray_running_title">ARZHIVA продолжает работать</string>
+    <string name="tray_running_message">Резервное копирование и передачи продолжаются в фоне. Откройте или закройте приложение через значок в трее.</string>
+</resources>

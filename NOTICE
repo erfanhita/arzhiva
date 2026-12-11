@@ -1,0 +1,16 @@
+ARZHIVA
+Copyright 2026 Erfan Hita (https://github.com/erfanhita/arzhiva)
+
+This product includes software derived from TeleDrive:
+- TeleDrive (https://github.com/Mahmud0808/TeleDrive)
+  Copyright 2026 Mahmudul Hasan Khan
+  Licensed under the Apache License, Version 2.0
+
+Key third-party open-source components used by ARZHIVA include:
+- TDLib (Telegram Database Library) — Boost Software License 1.0
+- TDLight Java — LGPL-3.0 / Apache-2.0 wrapper bindings
+- Kotlin & Kotlin Multiplatform — Apache License 2.0
+- JetBrains Compose Multiplatform & AndroidX Jetpack (Room, WorkManager, Media3, Biometric) — Apache License 2.0
+- Koin — Apache License 2.0
+- Coil — Apache License 2.0
+- VLCJ — GPLv3 / LGPL runtime bindings

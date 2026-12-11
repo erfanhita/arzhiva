@@ -1,0 +1,81 @@
+package com.drdisagree.teledrive.presentation.theme
+
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaDarkPalette
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaLightPalette
+
+val ArzhivaLightColorScheme = lightColorScheme(
+    primary = ArzhivaLightPalette.accentPrimary,
+    onPrimary = ArzhivaLightPalette.onAccentPrimary,
+    primaryContainer = Color(0xFFCCFBF1),
+    onPrimaryContainer = Color(0xFF042F2E),
+    secondary = ArzhivaLightPalette.telemetryCobalt,
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFDBEAFE),
+    onSecondaryContainer = Color(0xFF1E3A8A),
+    tertiary = ArzhivaLightPalette.vaultAmber,
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFEF3C7),
+    onTertiaryContainer = Color(0xFF451A03),
+    error = ArzhivaLightPalette.statusDanger,
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF7F1D1D),
+    background = ArzhivaLightPalette.bgCanvas,
+    onBackground = ArzhivaLightPalette.inkPrimary,
+    surface = ArzhivaLightPalette.bgCanvas,
+    onSurface = ArzhivaLightPalette.inkPrimary,
+    surfaceVariant = ArzhivaLightPalette.surfaceElevated,
+    onSurfaceVariant = ArzhivaLightPalette.inkSecondary,
+    outline = ArzhivaLightPalette.borderStrong,
+    outlineVariant = ArzhivaLightPalette.borderHairline,
+    inverseSurface = Color(0xFF161E2B),
+    inverseOnSurface = Color(0xFFF1F5F9),
+    inversePrimary = ArzhivaDarkPalette.accentPrimary,
+    surfaceDim = ArzhivaLightPalette.bgSubtle,
+    surfaceBright = ArzhivaLightPalette.surfacePrimary,
+    surfaceContainerLowest = ArzhivaLightPalette.surfacePrimary,
+    surfaceContainerLow = ArzhivaLightPalette.surfaceElevated,
+    surfaceContainer = ArzhivaLightPalette.surfaceOverlay,
+    surfaceContainerHigh = Color(0xFFE4E1D8),
+    surfaceContainerHighest = Color(0xFFDCD8CD)
+)
+
+val ArzhivaDarkColorScheme = darkColorScheme(
+    primary = ArzhivaDarkPalette.accentPrimary,
+    onPrimary = ArzhivaDarkPalette.onAccentPrimary,
+    primaryContainer = Color(0xFF112D2E),
+    onPrimaryContainer = Color(0xFF99F6E4),
+    secondary = ArzhivaDarkPalette.telemetryCobalt,
+    onSecondary = Color(0xFF0B1F3A),
+    secondaryContainer = Color(0xFF162844),
+    onSecondaryContainer = Color(0xFFDBEAFE),
+    tertiary = ArzhivaDarkPalette.vaultAmber,
+    onTertiary = Color(0xFF2B1600),
+    tertiaryContainer = Color(0xFF2D210B),
+    onTertiaryContainer = Color(0xFFFDE68A),
+    error = ArzhivaDarkPalette.statusDanger,
+    onError = Color(0xFF450A0A),
+    errorContainer = Color(0xFF3F1317),
+    onErrorContainer = Color(0xFFFEE2E2),
+    background = ArzhivaDarkPalette.bgCanvas,
+    onBackground = ArzhivaDarkPalette.inkPrimary,
+    surface = ArzhivaDarkPalette.bgCanvas,
+    onSurface = ArzhivaDarkPalette.inkPrimary,
+    surfaceVariant = ArzhivaDarkPalette.surfaceElevated,
+    onSurfaceVariant = ArzhivaDarkPalette.inkSecondary,
+    outline = ArzhivaDarkPalette.borderStrong,
+    outlineVariant = ArzhivaDarkPalette.borderHairline,
+    inverseSurface = Color(0xFFF1F5F9),
+    inverseOnSurface = Color(0xFF11161F),
+    inversePrimary = ArzhivaLightPalette.accentPrimary,
+    surfaceDim = Color(0xFF06080C),
+    surfaceBright = ArzhivaDarkPalette.surfaceOverlay,
+    surfaceContainerLowest = Color(0xFF070A0F),
+    surfaceContainerLow = ArzhivaDarkPalette.surfacePrimary,
+    surfaceContainer = ArzhivaDarkPalette.surfaceElevated,
+    surfaceContainerHigh = ArzhivaDarkPalette.surfaceOverlay,
+    surfaceContainerHighest = Color(0xFF243144)
+)

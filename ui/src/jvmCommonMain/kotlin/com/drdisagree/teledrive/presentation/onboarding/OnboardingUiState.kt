@@ -1,0 +1,45 @@
+package com.drdisagree.teledrive.presentation.onboarding
+
+import com.drdisagree.teledrive.presentation.common.UiText
+
+import com.drdisagree.teledrive.core.telegram.CodeDeliveryChannel
+import com.drdisagree.teledrive.domain.model.Country
+import com.drdisagree.teledrive.domain.model.DriveChannel
+
+data class OnboardingUiState(
+    val step: OnboardingStep = OnboardingStep.WELCOME,
+    val envCredentialsAvailable: Boolean = false,
+    val working: Boolean = false,
+    val error: UiText? = null,
+    val codePhoneNumber: String = "",
+    val codeChannel: CodeDeliveryChannel = CodeDeliveryChannel.TELEGRAM_APP,
+    val codeLength: Int? = null,
+    val passwordHint: String? = null,
+    val registrationRequired: Boolean = false,
+    val qrLink: String? = null,
+    val qrMode: Boolean = false,
+    val countries: List<Country> = emptyList(),
+    val countryLoadState: CountryLoadState = CountryLoadState.LOADING,
+    val selectedCountry: Country? = null,
+    val channels: List<DriveChannel> = emptyList(),
+    val selectedChatId: Long? = null,
+    val channelCreated: Boolean = false,
+    val needsDriveCreation: Boolean = false,
+    val backupDcim: Boolean = false,
+    val cameraFolderAvailable: Boolean = true,
+    val backupConditionsAvailable: Boolean = true,
+    val backupPictures: Boolean = false,
+    val backupMovies: Boolean = false,
+    val autoBackupEnabled: Boolean = false,
+    val wifiOnly: Boolean = false,
+    val finishing: Boolean = false
+) {
+    val canGoBack: Boolean
+        get() = step == OnboardingStep.API_CREDENTIALS ||
+            step == OnboardingStep.PHONE ||
+            step == OnboardingStep.EMAIL_ADDRESS ||
+            step == OnboardingStep.EMAIL_CODE ||
+            step == OnboardingStep.CODE ||
+            step == OnboardingStep.PASSWORD ||
+            step == OnboardingStep.BACKUP_SETUP
+}
