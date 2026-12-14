@@ -149,3 +149,32 @@ arzhiva/
 - **Trademark & Brand Protection:** The names **"ARZHIVA"** and **"آرژیوا"**, application ID `com.arzhiva.app`, and ARZHIVA logo assets are **not** licensed for use in unofficial forks. Forks must adopt a distinct name, branding, and application ID (see [NOTICE](NOTICE)).
 - **Upstream Attribution:** Derived from [`Mahmud0808/TeleDrive`](https://github.com/Mahmud0808/TeleDrive) (`Apache License 2.0`, preserved in [`THIRD_PARTY_LICENSES/APACHE-2.0.txt`](THIRD_PARTY_LICENSES/APACHE-2.0.txt)). See [NOTICE](NOTICE) and [docs/CHANGES_FROM_UPSTREAM.md](docs/CHANGES_FROM_UPSTREAM.md).
 - **Maintainer:** [Erfan Hita](https://github.com/erfanhita) · [erfanhita.com](https://erfanhita.com/) · [English Product Page](https://erfanhita.com/projects/arzhiva/) · [صفحه فارسی محصول](https://erfanhita.com/fa/projects/arzhiva/)
+
+---
+
+## Support Independent Development
+
+ARZHIVA is built and maintained independently under GNU AGPLv3 with no ads, trackers, or paid tiers. If it helps your workflow, optional USDT contributions help support ongoing maintenance and multi-platform testing.
+
+<details>
+<summary><strong>View USDT (BNB Smart Chain · BEP20) details & QR code</strong></summary>
+
+<br>
+
+| Field | Value |
+| :--- | :--- |
+| **Cryptocurrency** | USDT (Tether) |
+| **Network** | BNB Smart Chain |
+| **Standard** | `BEP20` |
+
+**Wallet Address (click copy icon on the right):**
+
+```text
+0x8035a4dEbC778803934A343FF27a2C702eb70BcA
+```
+
+<img src="./docs/assets/usdt-bep20-qr.jpg" alt="QR code for USDT wallet address 0x8035a4dEbC778803934A343FF27a2C702eb70BcA on BNB Smart Chain (BEP20)" width="210" height="210" />
+
+> **Warning:** Only send USDT via BNB Smart Chain (BEP20). Sending assets through another network may result in permanent loss of funds.
+
+</details>

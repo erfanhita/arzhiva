@@ -98,4 +98,37 @@
 - **احترام به پروژه پایه:** این پروژه یک توسعه مستقل با معماری تمیز بر پایه [`Mahmud0808/TeleDrive`](https://github.com/Mahmud0808/TeleDrive) (`Apache License 2.0` — حفظ‌شده در [`THIRD_PARTY_LICENSES/APACHE-2.0.txt`](../THIRD_PARTY_LICENSES/APACHE-2.0.txt)) است.
 - **توسعه‌دهنده:** [عرفان هیتا](https://erfanhita.com/fa/) · [صفحه محصول آرژیوا در سایت](https://erfanhita.com/fa/projects/arzhiva/) · [پروفایل گیت‌هاب](https://github.com/erfanhita)
 
+---
+
+## حمایت از توسعه مستقل
+
+آرژیوا به‌صورت رایگان، منبع‌باز (GNU AGPLv3) و بدون تبلیغات یا اشتراک پولی توسعه و نگهداری می‌شود. اگر این برنامه برای کار شما مفید بوده است، می‌توانید به‌دلخواه با ارسال USDT از ادامه توسعه و تست نسخه‌های مختلف آن حمایت کنید.
+
+<details>
+<summary><strong>مشاهده آدرس و کد QR برای حمایت مالی با USDT (شبکه BEP20)</strong></summary>
+
+<br>
+
+| مشخصات | مقدار |
+| :--- | :--- |
+| **ارز دیجیتال** | USDT (Tether) |
+| **شبکه انتقال** | BNB Smart Chain |
+| **استاندارد شبکه** | `BEP20` |
+
+**آدرس کیف پول (برای کپی روی آیکون سمت راست کلیک کنید):**
+
+<div dir="ltr">
+
+```text
+0x8035a4dEbC778803934A343FF27a2C702eb70BcA
+```
+
+</div>
+
+<img src="./assets/usdt-bep20-qr.jpg" alt="کد QR آدرس کیف پول USDT روی شبکه BNB Smart Chain (BEP20): 0x8035a4dEbC778803934A343FF27a2C702eb70BcA" width="210" height="210" />
+
+> **هشدار شبکه انتقال:** فقط USDT را از طریق شبکه BNB Smart Chain (استاندارد BEP20) ارسال کنید. ارسال دارایی از طریق هر شبکه دیگری ممکن است باعث از دست رفتن دائمی وجوه شود.
+
+</details>
+
 </div>
