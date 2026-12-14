@@ -2,6 +2,9 @@ package com.drdisagree.teledrive.presentation.search
 
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.DriveFolder
+import com.drdisagree.teledrive.domain.repository.UnifiedSearchHit
+import com.drdisagree.teledrive.domain.storage.FileTag
+import com.drdisagree.teledrive.domain.storage.StorageSource
 import com.drdisagree.teledrive.presentation.components.collection.SelectionCapabilities
 
 data class SearchUiState(
@@ -9,6 +12,11 @@ data class SearchUiState(
     val filters: SearchFilters = SearchFilters(),
     val results: List<DriveFile> = emptyList(),
     val folders: List<DriveFolder> = emptyList(),
+    val unifiedHits: List<UnifiedSearchHit> = emptyList(),
+    val sources: List<StorageSource> = emptyList(),
+    val selectedSourceId: String? = null,
+    val tags: List<FileTag> = emptyList(),
+    val selectedTagId: String? = null,
     val searching: Boolean = false,
     val searched: Boolean = false,
     val selection: Set<String> = emptySet()

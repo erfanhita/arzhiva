@@ -2,40 +2,55 @@ package com.drdisagree.teledrive.providers.telegram
 
 import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
+import com.drdisagree.teledrive.core.files.AppStoragePaths
 import com.drdisagree.teledrive.core.files.Hashing
+import com.drdisagree.teledrive.core.media.MediaByteSource
+import com.drdisagree.teledrive.core.media.MediaSourceFactory
 import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.core.telegram.TelegramLimits
 import com.drdisagree.teledrive.core.transfer.FileParts
+import com.drdisagree.teledrive.data.local.dao.FileDao
 import com.drdisagree.teledrive.data.local.dao.FilePartDao
+import com.drdisagree.teledrive.data.local.dao.FolderDao
+import com.drdisagree.teledrive.data.mapper.toDomain
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
 import com.drdisagree.teledrive.domain.repository.FileRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
+import com.drdisagree.teledrive.domain.repository.TrashRepository
 import com.drdisagree.teledrive.domain.storage.StorageCapabilities
 import com.drdisagree.teledrive.domain.storage.StorageContainer
 import com.drdisagree.teledrive.domain.storage.StorageDownloadRequest
-import com.drdisagree.teledrive.domain.storage.StorageProvider
+import com.drdisagree.teledrive.domain.storage.StorageEntry
 import com.drdisagree.teledrive.domain.storage.StorageProviderType
+import com.drdisagree.teledrive.domain.storage.StorageSource
 import com.drdisagree.teledrive.domain.storage.StorageTransferProgress
 import com.drdisagree.teledrive.domain.storage.StorageUploadRequest
+import com.drdisagree.teledrive.domain.storage.StreamingStorageProvider
 import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
 
 /**
- * Operational Phase 1 [StorageProvider] backed by ARZHIVA's Telegram MTProto engine,
+ * Operational [StreamingStorageProvider] backed by ARZHIVA's Telegram MTProto engine,
  * 512 MiB multipart chunking ([FileParts]), and Room manifest index.
- *
- * All Telegram-specific mechanics (TDLib/TDLight, FloodWait, per-document caps, chunking) stay
- * strictly encapsulated inside this adapter.
  */
 class TelegramStorageProviderAdapter(
     private val telegramClient: TelegramClient,
     private val channelRepository: ChannelRepository,
     private val fileRepository: FileRepository,
     private val transferRepository: TransferRepository,
-    private val filePartDao: FilePartDao
-) : StorageProvider {
+    private val trashRepository: TrashRepository,
+    private val fileDao: FileDao,
+    private val folderDao: FolderDao,
+    private val filePartDao: FilePartDao,
+    private val mediaSourceFactory: MediaSourceFactory,
+    private val storagePaths: AppStoragePaths
+) : StreamingStorageProvider {
 
     override val type: StorageProviderType = StorageProviderType.TELEGRAM
 
@@ -49,6 +64,16 @@ class TelegramStorageProviderAdapter(
         supportsStreamingPlayback = true,
         supportsServerSideMove = true
     )
+
+    override suspend fun testConnection(source: StorageSource): AppResult<Unit> {
+        val chatId = source.legacyChatId
+            ?: return AppResult.Failure(AppError.NotFound)
+        return when (telegramClient.chatExists(chatId)) {
+            true -> AppResult.Success(Unit)
+            false -> AppResult.Failure(AppError.NotFound)
+            null -> AppResult.Failure(AppError.TelegramError(408, "Telegram connection unavailable"))
+        }
+    }
 
     override suspend fun listContainers(): AppResult<List<StorageContainer>> =
         channelRepository.refresh().let { result ->
@@ -83,6 +108,275 @@ class TelegramStorageProviderAdapter(
 
             is AppResult.Failure -> created
         }
+
+    override suspend fun listEntries(
+        source: StorageSource,
+        path: String
+    ): AppResult<List<StorageEntry>> {
+        val chatId = source.legacyChatId
+            ?: return AppResult.Failure(AppError.UnsupportedOperation("Missing Telegram vault chatId"))
+        val folderId = path.takeIf { it.isNotBlank() }
+        val folders = folderDao.childrenOf(folderId, chatId).map { folder ->
+            StorageEntry(
+                entryId = "${source.id}::folder:${folder.id}",
+                sourceId = source.id,
+                sourceType = StorageProviderType.TELEGRAM,
+                parentPath = folderId.orEmpty(),
+                path = folder.id,
+                name = folder.name,
+                isDirectory = true,
+                sizeBytes = 0L,
+                mimeType = "inode/directory",
+                modifiedAt = folder.modifiedAt,
+                remoteObjectId = folder.id
+            )
+        }
+        val files = fileDao.activeFilesInFolder(folderId, chatId).map { file ->
+            StorageEntry(
+                entryId = "${source.id}::file:${file.id}",
+                sourceId = source.id,
+                sourceType = StorageProviderType.TELEGRAM,
+                parentPath = folderId.orEmpty(),
+                path = file.id,
+                name = file.name,
+                isDirectory = false,
+                sizeBytes = file.sizeBytes,
+                mimeType = file.mimeType,
+                category = file.category,
+                modifiedAt = file.modifiedAt,
+                contentHashSha256 = file.contentHash,
+                localPath = file.localPath?.takeIf { File(it).isFile },
+                remoteObjectId = file.remoteUniqueId ?: file.remoteFileId ?: file.id,
+                legacyFileId = file.id,
+                isEncrypted = file.isEncrypted
+            )
+        }
+        return AppResult.Success(folders + files)
+    }
+
+    override suspend fun createFolder(
+        source: StorageSource,
+        parentPath: String,
+        name: String
+    ): AppResult<StorageEntry> {
+        val chatId = source.legacyChatId
+            ?: return AppResult.Failure(AppError.UnsupportedOperation("Missing Telegram vault chatId"))
+        channelRepository.switchTo(chatId, index = false)
+        return when (val created = fileRepository.createFolder(parentPath.takeIf { it.isNotBlank() }, name)) {
+            is AppResult.Success -> {
+                val folder = created.value
+                AppResult.Success(
+                    StorageEntry(
+                        entryId = "${source.id}::folder:${folder.id}",
+                        sourceId = source.id,
+                        sourceType = StorageProviderType.TELEGRAM,
+                        parentPath = parentPath,
+                        path = folder.id,
+                        name = folder.name,
+                        isDirectory = true,
+                        sizeBytes = 0L,
+                        mimeType = "inode/directory",
+                        modifiedAt = folder.modifiedAt,
+                        remoteObjectId = folder.id
+                    )
+                )
+            }
+            is AppResult.Failure -> created
+        }
+    }
+
+    override suspend fun renameEntry(
+        source: StorageSource,
+        path: String,
+        newName: String
+    ): AppResult<StorageEntry> {
+        val folder = folderDao.byId(path)
+        if (folder != null) {
+            return when (val res = fileRepository.renameFolder(path, newName)) {
+                is AppResult.Success -> AppResult.Success(
+                    StorageEntry(
+                        entryId = "${source.id}::folder:${folder.id}",
+                        sourceId = source.id,
+                        sourceType = StorageProviderType.TELEGRAM,
+                        parentPath = folder.parentId.orEmpty(),
+                        path = folder.id,
+                        name = newName,
+                        isDirectory = true,
+                        sizeBytes = 0L,
+                        mimeType = "inode/directory",
+                        modifiedAt = System.currentTimeMillis(),
+                        remoteObjectId = folder.id
+                    )
+                )
+                is AppResult.Failure -> res
+            }
+        }
+        val file = fileDao.byId(path) ?: return AppResult.Failure(AppError.NotFound)
+        return when (val res = fileRepository.renameFile(path, newName)) {
+            is AppResult.Success -> AppResult.Success(
+                StorageEntry(
+                    entryId = "${source.id}::file:${file.id}",
+                    sourceId = source.id,
+                    sourceType = StorageProviderType.TELEGRAM,
+                    parentPath = file.folderId.orEmpty(),
+                    path = file.id,
+                    name = newName,
+                    isDirectory = false,
+                    sizeBytes = file.sizeBytes,
+                    mimeType = file.mimeType,
+                    category = file.category,
+                    modifiedAt = System.currentTimeMillis(),
+                    contentHashSha256 = file.contentHash,
+                    localPath = file.localPath,
+                    remoteObjectId = file.remoteUniqueId ?: file.remoteFileId ?: file.id,
+                    legacyFileId = file.id,
+                    isEncrypted = file.isEncrypted
+                )
+            )
+            is AppResult.Failure -> res
+        }
+    }
+
+    override suspend fun deleteEntry(source: StorageSource, path: String): AppResult<Unit> {
+        if (folderDao.byId(path) != null) {
+            return trashRepository.moveFolderToTrash(path)
+        }
+        if (fileDao.byId(path) != null) {
+            return trashRepository.moveFilesToTrash(listOf(path))
+        }
+        return AppResult.Failure(AppError.NotFound)
+    }
+
+    override suspend fun moveEntry(
+        source: StorageSource,
+        sourcePath: String,
+        targetParentPath: String
+    ): AppResult<StorageEntry> {
+        val targetFolderId = targetParentPath.takeIf { it.isNotBlank() }
+        if (folderDao.byId(sourcePath) != null) {
+            return when (val res = fileRepository.moveFolder(sourcePath, targetFolderId)) {
+                is AppResult.Success -> {
+                    val updated = folderDao.byId(sourcePath)!!
+                    AppResult.Success(
+                        StorageEntry(
+                            entryId = "${source.id}::folder:${updated.id}",
+                            sourceId = source.id,
+                            sourceType = StorageProviderType.TELEGRAM,
+                            parentPath = targetParentPath,
+                            path = updated.id,
+                            name = updated.name,
+                            isDirectory = true,
+                            sizeBytes = 0L,
+                            mimeType = "inode/directory",
+                            modifiedAt = updated.modifiedAt,
+                            remoteObjectId = updated.id
+                        )
+                    )
+                }
+                is AppResult.Failure -> res
+            }
+        }
+        val file = fileDao.byId(sourcePath) ?: return AppResult.Failure(AppError.NotFound)
+        return when (val res = fileRepository.moveFiles(listOf(sourcePath), targetFolderId)) {
+            is AppResult.Success -> AppResult.Success(
+                StorageEntry(
+                    entryId = "${source.id}::file:${file.id}",
+                    sourceId = source.id,
+                    sourceType = StorageProviderType.TELEGRAM,
+                    parentPath = targetParentPath,
+                    path = file.id,
+                    name = file.name,
+                    isDirectory = false,
+                    sizeBytes = file.sizeBytes,
+                    mimeType = file.mimeType,
+                    category = file.category,
+                    modifiedAt = System.currentTimeMillis(),
+                    contentHashSha256 = file.contentHash,
+                    localPath = file.localPath,
+                    remoteObjectId = file.remoteUniqueId ?: file.remoteFileId ?: file.id,
+                    legacyFileId = file.id,
+                    isEncrypted = file.isEncrypted
+                )
+            )
+            is AppResult.Failure -> res
+        }
+    }
+
+    override suspend fun openReadStream(
+        source: StorageSource,
+        entry: StorageEntry,
+        offset: Long
+    ): AppResult<InputStream> {
+        val fileId = entry.legacyFileId ?: entry.path
+        val entity = fileDao.byId(fileId) ?: return AppResult.Failure(AppError.NotFound)
+        val local = entity.localPath?.let(::File)?.takeIf { it.isFile }
+        if (local != null) {
+            val stream = FileInputStream(local)
+            if (offset > 0L) stream.skip(offset)
+            return AppResult.Success(stream)
+        }
+        val mediaSource = mediaSourceFactory.sourceFor(entity.toDomain())
+            ?: return AppResult.Failure(AppError.NoRemoteCopy)
+        return AppResult.Success(MediaByteSourceInputStream(mediaSource, offset))
+    }
+
+    override suspend fun writeStream(
+        source: StorageSource,
+        parentPath: String,
+        name: String,
+        mimeType: String,
+        sizeBytes: Long,
+        input: InputStream,
+        onProgress: (Long) -> Unit
+    ): AppResult<StorageEntry> {
+        val chatId = source.legacyChatId
+            ?: return AppResult.Failure(AppError.UnsupportedOperation("Missing Telegram vault chatId"))
+        channelRepository.switchTo(chatId, index = false)
+        val importsDir = File(storagePaths.cacheDir, "cross_imports").apply { mkdirs() }
+        val stagedFile = File(importsDir, "${UUID.randomUUID()}_$name")
+        var written = 0L
+        stagedFile.outputStream().buffered(256 * 1024).use { out ->
+            val buf = ByteArray(256 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                out.write(buf, 0, n)
+                written += n
+                onProgress(written)
+            }
+        }
+        val folderId = parentPath.takeIf { it.isNotBlank() }
+        return when (val imported = fileRepository.importLocalFile(stagedFile.absolutePath, folderId, name)) {
+            is AppResult.Success -> {
+                val driveFile = imported.value
+                transferRepository.enqueueUpload(driveFile.id)
+                AppResult.Success(
+                    StorageEntry(
+                        entryId = "${source.id}::file:${driveFile.id}",
+                        sourceId = source.id,
+                        sourceType = StorageProviderType.TELEGRAM,
+                        parentPath = parentPath,
+                        path = driveFile.id,
+                        name = driveFile.name,
+                        isDirectory = false,
+                        sizeBytes = driveFile.sizeBytes,
+                        mimeType = driveFile.mimeType,
+                        category = driveFile.category,
+                        modifiedAt = driveFile.modifiedAt,
+                        contentHashSha256 = driveFile.contentHash,
+                        localPath = driveFile.localPath,
+                        remoteObjectId = driveFile.id,
+                        legacyFileId = driveFile.id,
+                        isEncrypted = driveFile.isEncrypted
+                    )
+                )
+            }
+            is AppResult.Failure -> {
+                stagedFile.delete()
+                imported
+            }
+        }
+    }
 
     override fun upload(request: StorageUploadRequest): Flow<StorageTransferProgress> = flow {
         val file = File(request.localPath)
@@ -158,5 +452,41 @@ class TelegramStorageProviderAdapter(
         val local = file.localPath?.let(::File)?.takeIf { it.isFile }
         val actualHash = local?.let { Hashing.sha256(it) } ?: file.contentHash
         return AppResult.Success(actualHash != null && actualHash.equals(expectedSha256, ignoreCase = true))
+    }
+
+    private class MediaByteSourceInputStream(
+        private val source: MediaByteSource,
+        initialOffset: Long
+    ) : InputStream() {
+        private var pos = initialOffset
+        private var chunk: ByteArray = ByteArray(0)
+        private var chunkPos = 0
+
+        override fun read(): Int {
+            val one = ByteArray(1)
+            val n = read(one, 0, 1)
+            return if (n <= 0) -1 else one[0].toInt() and 0xFF
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            if (chunkPos >= chunk.size) {
+                val fetched = runBlocking {
+                    source.read(pos, len.coerceAtLeast(64 * 1024))
+                }
+                if (fetched.isEmpty()) return -1
+                chunk = fetched
+                chunkPos = 0
+                pos += fetched.size
+            }
+            val copyLen = minOf(len, chunk.size - chunkPos)
+            System.arraycopy(chunk, chunkPos, b, off, copyLen)
+            chunkPos += copyLen
+            return copyLen
+        }
+
+        override fun close() {
+            runCatching { source.close() }
+        }
     }
 }

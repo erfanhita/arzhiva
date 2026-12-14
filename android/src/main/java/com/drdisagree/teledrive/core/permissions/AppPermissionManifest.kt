@@ -24,6 +24,14 @@ val AppPermission.manifestPermission: String?
             else -> Manifest.permission.READ_EXTERNAL_STORAGE
         }
 
+        AppPermission.MEDIA_AUDIO -> when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> Manifest.permission.READ_MEDIA_AUDIO
+            Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q ->
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+
+            else -> Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
         AppPermission.NOTIFICATIONS ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Manifest.permission.POST_NOTIFICATIONS

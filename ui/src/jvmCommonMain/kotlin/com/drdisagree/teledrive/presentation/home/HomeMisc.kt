@@ -19,5 +19,6 @@ internal data class HomeMisc(
     val showArchivedSection: Boolean,
     val showHiddenSection: Boolean,
     val showRecentSection: Boolean,
-    val backupHold: BackupHold?
+    val backupHold: BackupHold?,
+    val isTelegramConfigured: Boolean = false
 )

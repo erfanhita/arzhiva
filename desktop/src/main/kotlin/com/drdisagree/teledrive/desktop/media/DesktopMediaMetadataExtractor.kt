@@ -7,7 +7,9 @@ import com.drdisagree.teledrive.core.media.MediaMetadataExtractor
 import com.drew.imaging.ImageMetadataReader
 import com.drew.metadata.Metadata
 import com.drew.metadata.exif.ExifDirectoryBase
+import com.drew.metadata.exif.ExifIFD0Directory
 import com.drew.metadata.exif.ExifSubIFDDirectory
+import com.drew.metadata.exif.GpsDirectory
 import com.drew.metadata.mov.QuickTimeDirectory
 import com.drew.metadata.mp4.Mp4Directory
 import java.io.File
@@ -16,7 +18,26 @@ import javax.imageio.ImageIO
 class DesktopMediaMetadataExtractor : MediaMetadataExtractor {
 
     override fun extract(file: File, mimeType: String): MediaInfo = when {
-        MimeTypes.isImage(mimeType) -> imageSize(file).copy(capturedAt = capturedAt(file))
+        MimeTypes.isImage(mimeType) -> {
+            val size = imageSize(file)
+            val meta = runCatching { ImageMetadataReader.readMetadata(file) }.getOrNull()
+            val gps = meta?.getFirstDirectoryOfType(GpsDirectory::class.java)?.geoLocation
+                ?.takeIf { !it.isZero }
+            val ifd0 = meta?.getFirstDirectoryOfType(ExifIFD0Directory::class.java)
+            val make = ifd0?.getString(ExifDirectoryBase.TAG_MAKE)?.trim().orEmpty()
+            val model = ifd0?.getString(ExifDirectoryBase.TAG_MODEL)?.trim().orEmpty()
+            val camera = when {
+                model.isBlank() -> make.takeIf { it.isNotBlank() }
+                make.isBlank() || model.startsWith(make, ignoreCase = true) -> model
+                else -> "$make $model"
+            }
+            size.copy(
+                capturedAt = meta?.let { exifCapturedAt(it) ?: containerCreatedAt(it) },
+                latitude = gps?.latitude,
+                longitude = gps?.longitude,
+                cameraModel = camera
+            )
+        }
         MimeTypes.isVideo(mimeType) -> MediaInfo(null, null, null, capturedAt(file))
         else -> MediaInfo(null, null, null)
     }

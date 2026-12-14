@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import androidx.paging.filter
 import androidx.paging.map
 import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
@@ -43,7 +44,9 @@ import com.drdisagree.teledrive.resources.files_cut_count
 import com.drdisagree.teledrive.resources.files_queued_for_download
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,6 +96,7 @@ class GalleryViewModel(
     private val isAlbumView: Boolean = route != null
 
     private val tab = MutableStateFlow(GalleryTab.ALL)
+    private val exifGeoOnly = MutableStateFlow(false)
     private val sort = settingsRepository.preferences
         .map { it.gallerySortField to it.gallerySortDirection }
         .distinctUntilChanged()
@@ -148,9 +152,21 @@ class GalleryViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PreviewSequence())
 
-    val pagedMedia: Flow<PagingData<GalleryListItem>> = spec
-        .flatMapLatest { current ->
-            pagedItems(current)
+    val pagedMedia: Flow<PagingData<GalleryListItem>> = combine(spec, exifGeoOnly) { current, geoOnly ->
+        current to geoOnly
+    }
+        .flatMapLatest { (current, geoOnly) ->
+            pagedItems(current).map { pagingData ->
+                if (!geoOnly) {
+                    pagingData
+                } else {
+                    pagingData.filter { item ->
+                        item !is GalleryListItem.Media ||
+                            item.file.latitude != null ||
+                            !item.file.cameraModel.isNullOrBlank()
+                    }
+                }
+            }
         }
         .cachedIn(viewModelScope)
 
@@ -170,7 +186,7 @@ class GalleryViewModel(
     }
 
     val uiState: StateFlow<GalleryUiState> = combine(
-        tab,
+        combine(tab, exifGeoOnly) { t, geo -> t to geo },
         sort,
         selectionCapabilities,
         settingsRepository.preferences
@@ -180,12 +196,13 @@ class GalleryViewModel(
             albums,
             settingsRepository.preferences.map { it.galleryViewMode }.distinctUntilChanged()
         ) { albumList, mode -> albumList to mode }
-    ) { currentTab, (field, direction), selectionState, sizes, extras ->
+    ) { (currentTab, geoOnly), (field, direction), selectionState, sizes, extras ->
         val (selected, capabilities) = selectionState
         val (albumList, mode) = extras
         val (gridSize, albumGridSize) = sizes
         GalleryUiState(
             tab = currentTab,
+            exifGeoOnly = geoOnly,
             albums = albumList,
             albumTitle = route?.title,
             viewMode = mode,
@@ -255,6 +272,10 @@ class GalleryViewModel(
     }
 
     fun zoomIn() = applyZoom(GridZoomLevel::zoomedIn)
+
+    fun toggleExifGeoOnly() {
+        exifGeoOnly.update { !it }
+    }
 
     fun zoomOut() = applyZoom(GridZoomLevel::zoomedOut)
 
@@ -363,6 +384,22 @@ class GalleryViewModel(
         viewModelScope.launch { trashRepository.moveFilesToTrash(ids).reportFailure() }
     }
 
+    fun deleteSelectedPermanently() {
+        val ids = selection.value.toList()
+        if (ids.isEmpty()) return
+        clearSelection()
+        viewModelScope.launch {
+            val result = withContext(NonCancellable) {
+                trashRepository.deleteFilesPermanently(ids)
+            }
+            if (result is AppResult.Failure) {
+                report(result.error)
+            } else {
+                _messages.tryEmit(UiText.Plain("Deleted ${ids.size} item(s) from app & Telegram"))
+            }
+        }
+    }
+
     fun downloadSelected() {
         val ids = selection.value.toList()
         clearSelection()
@@ -454,6 +491,19 @@ class GalleryViewModel(
 
     fun trashAlbum(folderId: String) {
         viewModelScope.launch { trashRepository.moveFolderToTrash(folderId).reportFailure() }
+    }
+
+    fun deleteAlbumPermanently(folderId: String) {
+        viewModelScope.launch {
+            val result = withContext(NonCancellable) {
+                trashRepository.deleteFolderPermanently(folderId)
+            }
+            if (result is AppResult.Failure) {
+                report(result.error)
+            } else {
+                _messages.tryEmit(UiText.Plain("Deleted album from app & Telegram"))
+            }
+        }
     }
 
     fun showAlbumInfo(folder: DriveFolder) {

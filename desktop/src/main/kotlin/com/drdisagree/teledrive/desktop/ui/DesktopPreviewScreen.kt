@@ -28,14 +28,25 @@ import com.drdisagree.teledrive.presentation.designsystem.icons.automirrored.fil
 import com.drdisagree.teledrive.presentation.designsystem.icons.automirrored.filled.InsertDriveFile
 import com.drdisagree.teledrive.presentation.designsystem.icons.automirrored.filled.KeyboardArrowLeft
 import com.drdisagree.teledrive.presentation.designsystem.icons.automirrored.filled.KeyboardArrowRight
+import com.drdisagree.teledrive.presentation.designsystem.icons.automirrored.filled.OpenInNew
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Archive
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Audiotrack
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.BrokenImage
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.CleaningServices
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.DeleteOutline
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Download
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.DriveFileRenameOutline
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Folder
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.FolderOpen
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Info
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.MoreVert
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Movie
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.PictureAsPdf
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.PlayArrow
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Star
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.StarOutline
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Upload
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.VisibilityOff
 import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.Description
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,12 +61,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
@@ -108,6 +122,9 @@ import com.drdisagree.teledrive.presentation.designsystem.ArzhivaSpacing
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaTone
 import com.drdisagree.teledrive.presentation.designsystem.arzhivaBackdropBlur
 import com.drdisagree.teledrive.presentation.components.dialog.ConfirmDialog
+import com.drdisagree.teledrive.presentation.components.dialog.DeleteChoiceDialog
+import com.drdisagree.teledrive.presentation.components.menu.ActionMenu
+import com.drdisagree.teledrive.presentation.components.menu.MenuAction
 import com.drdisagree.teledrive.presentation.components.status.EmptyState
 import com.drdisagree.teledrive.presentation.components.status.ErrorState
 import com.drdisagree.teledrive.presentation.components.file.FileInfoSheet
@@ -115,8 +132,11 @@ import com.drdisagree.teledrive.presentation.components.status.LoadingState
 import com.drdisagree.teledrive.presentation.components.dialog.RenameDialog
 import com.drdisagree.teledrive.presentation.platform.system.LocalFileRevealer
 import com.drdisagree.teledrive.presentation.platform.system.LocalUrlOpener
+import com.drdisagree.teledrive.presentation.preview.DataTableViewer
+import com.drdisagree.teledrive.presentation.preview.PlatformPdfRenderer
 import com.drdisagree.teledrive.presentation.preview.PreviewContent
 import com.drdisagree.teledrive.presentation.preview.PreviewViewModel
+import com.drdisagree.teledrive.presentation.preview.RichDocumentViewer
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.common_actions
 import com.drdisagree.teledrive.resources.common_back
@@ -394,13 +414,15 @@ fun DesktopPreviewScreen(
         )
     }
     trashTarget?.let { target ->
-        ConfirmDialog(
+        DeleteChoiceDialog(
             title = stringResource(Res.string.preview_move_to_trash),
-            message = stringResource(Res.string.preview_confirm_trash_file_message, target.name),
-            confirmLabel = stringResource(Res.string.common_move_trash),
-            destructive = true,
-            onConfirm = {
+            subtitle = target.name,
+            onMoveToTrash = {
                 viewModel.moveToTrash(target)
+                trashTarget = null
+            },
+            onDeletePermanently = {
+                viewModel.deletePermanently(target)
                 trashTarget = null
             },
             onDismiss = { trashTarget = null }
@@ -422,105 +444,129 @@ private fun PreviewOverflowMenu(
     onPlayInAnotherApp: (DriveFile) -> Unit
 ) {
     val fileRevealer = LocalFileRevealer.current
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = {
-                Text(
-                    if (file.isFavorite) stringResource(Res.string.preview_remove_favorites)
-                    else stringResource(Res.string.preview_add_favorites)
-                )
-            },
-            onClick = {
-                onDismiss()
-                viewModel.setFavorite(file, !file.isFavorite)
-            }
-        )
-        if (file.category == FileCategory.VIDEO || file.category == FileCategory.AUDIO) {
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.preview_play_in_another_app)) },
-                onClick = {
-                    onDismiss()
-                    onPlayInAnotherApp(file)
-                }
-            )
-        }
-        val localPath = file.localPath
-        if (fileRevealer != null && localPath != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.files_show_in_file_manager)) },
-                enabled = remember(localPath) { File(localPath).exists() },
-                onClick = {
-                    onDismiss()
-                    fileRevealer.reveal(localPath)
-                }
-            )
-        }
-        if (file.hasRemoteCopy && !file.hasLocalCopy) {
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.common_download)) },
-                onClick = {
-                    onDismiss()
-                    viewModel.download(file)
-                }
-            )
-        }
-        if (!file.hasRemoteCopy) {
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.common_upload)) },
-                onClick = {
-                    onDismiss()
-                    viewModel.upload(file)
-                }
-            )
-        }
-        if (file.hasRemoteCopy && file.hasLocalCopy) {
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.common_free_space)) },
-                onClick = {
-                    onDismiss()
-                    viewModel.freeUpSpace(file)
-                }
-            )
-        }
-        DropdownMenuItem(
-            text = {
-                Text(
-                    if (file.isHidden) stringResource(Res.string.files_unhide)
-                    else stringResource(Res.string.files_hide)
-                )
-            },
-            onClick = {
-                onDismiss()
-                viewModel.setHidden(file, !file.isHidden)
-            }
-        )
-        DropdownMenuItem(
-            text = {
-                Text(
-                    if (file.isArchived) stringResource(Res.string.preview_unarchive)
-                    else stringResource(Res.string.preview_archive)
-                )
-            },
-            onClick = {
-                onDismiss()
-                viewModel.setArchived(file, !file.isArchived)
-            }
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(Res.string.common_rename)) },
-            onClick = {
-                onDismiss()
-                onRename(file)
-            }
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(Res.string.common_move_trash)) },
-            onClick = {
-                onDismiss()
-                onTrash(file)
-            }
-        )
+    val favLabel = if (file.isFavorite) {
+        stringResource(Res.string.preview_remove_favorites)
+    } else {
+        stringResource(Res.string.preview_add_favorites)
     }
+    val playOtherLabel = stringResource(Res.string.preview_play_in_another_app)
+    val revealLabel = stringResource(Res.string.files_show_in_file_manager)
+    val downloadLabel = stringResource(Res.string.common_download)
+    val uploadLabel = stringResource(Res.string.common_upload)
+    val freeSpaceLabel = stringResource(Res.string.common_free_space)
+    val hiddenLabel = if (file.isHidden) {
+        stringResource(Res.string.files_unhide)
+    } else {
+        stringResource(Res.string.files_hide)
+    }
+    val archiveLabel = if (file.isArchived) {
+        stringResource(Res.string.preview_unarchive)
+    } else {
+        stringResource(Res.string.preview_archive)
+    }
+    val renameLabel = stringResource(Res.string.common_rename)
+    val trashLabel = stringResource(Res.string.common_move_trash)
+    val openExternallyLabel = stringResource(DesktopRes.string.preview_open_externally)
+    val localPath = file.localPath
+    val localExists = remember(localPath) { localPath != null && File(localPath).exists() }
+
+    ActionMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        actions = buildList {
+            if (localPath != null && localExists) {
+                add(
+                    MenuAction(
+                        label = openExternallyLabel,
+                        icon = Icons.AutoMirrored.Filled.OpenInNew,
+                        onClick = { openExternally(localPath) }
+                    )
+                )
+            }
+            add(
+                MenuAction(
+                    label = favLabel,
+                    icon = if (file.isFavorite) Icons.Filled.Star else Icons.Filled.StarOutline,
+                    onClick = { viewModel.setFavorite(file, !file.isFavorite) }
+                )
+            )
+            if (file.category == FileCategory.VIDEO || file.category == FileCategory.AUDIO) {
+                add(
+                    MenuAction(
+                        label = playOtherLabel,
+                        icon = Icons.Filled.PlayArrow,
+                        onClick = { onPlayInAnotherApp(file) }
+                    )
+                )
+            }
+            if (fileRevealer != null && localPath != null && localExists) {
+                add(
+                    MenuAction(
+                        label = revealLabel,
+                        icon = Icons.Filled.FolderOpen,
+                        onClick = { fileRevealer.reveal(localPath) }
+                    )
+                )
+            }
+            if (file.hasRemoteCopy && !file.hasLocalCopy) {
+                add(
+                    MenuAction(
+                        label = downloadLabel,
+                        icon = Icons.Filled.Download,
+                        onClick = { viewModel.download(file) }
+                    )
+                )
+            }
+            if (!file.hasRemoteCopy) {
+                add(
+                    MenuAction(
+                        label = uploadLabel,
+                        icon = Icons.Filled.Upload,
+                        emphasized = true,
+                        onClick = { viewModel.upload(file) }
+                    )
+                )
+            }
+            if (file.hasRemoteCopy && file.hasLocalCopy) {
+                add(
+                    MenuAction(
+                        label = freeSpaceLabel,
+                        icon = Icons.Filled.CleaningServices,
+                        onClick = { viewModel.freeUpSpace(file) }
+                    )
+                )
+            }
+            add(
+                MenuAction(
+                    label = hiddenLabel,
+                    icon = Icons.Filled.VisibilityOff,
+                    onClick = { viewModel.setHidden(file, !file.isHidden) }
+                )
+            )
+            add(
+                MenuAction(
+                    label = archiveLabel,
+                    icon = Icons.Filled.Archive,
+                    onClick = { viewModel.setArchived(file, !file.isArchived) }
+                )
+            )
+            add(
+                MenuAction(
+                    label = renameLabel,
+                    icon = Icons.Filled.DriveFileRenameOutline,
+                    onClick = { onRename(file) }
+                )
+            )
+            add(
+                MenuAction(
+                    label = trashLabel,
+                    icon = Icons.Filled.DeleteOutline,
+                    destructive = true,
+                    onClick = { onTrash(file) }
+                )
+            )
+        }
+    )
 }
 
 @Composable
@@ -672,11 +718,21 @@ private fun PreviewPane(
                 )
             }
 
-            is PreviewContent.Pdf -> OpenExternallyState(
-                icon = Icons.Filled.PictureAsPdf,
+            is PreviewContent.Pdf -> DesktopPdfViewer(
                 file = file,
                 path = current.path,
                 snackbarHostState = snackbarHostState
+            )
+
+            is PreviewContent.RichDocument -> RichDocumentViewer(
+                document = current.document,
+                onOpenUrl = { url -> urlOpener.open(url) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(24.dp)
+            )
+
+            is PreviewContent.Table -> DataTableViewer(
+                table = current.table,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(24.dp)
             )
 
             is PreviewContent.StreamedMedia -> if (VlcPlayback.available) {
@@ -776,8 +832,12 @@ private fun PreviewPane(
                 icon = Icons.Outlined.Description,
                 title = stringResource(Res.string.preview_no_preview),
                 description = stringResource(current.reasonRes),
-                actionLabel = if (file.hasLocalCopy) null else stringResource(Res.string.common_download),
-                onAction = if (file.hasLocalCopy) null else ({ viewModel.download(file) })
+                actionLabel = if (file.hasLocalCopy) stringResource(DesktopRes.string.preview_open_externally) else stringResource(Res.string.common_download),
+                onAction = if (file.hasLocalCopy) {
+                    { file.localPath?.let(::openExternally) }
+                } else {
+                    { viewModel.download(file) }
+                }
             )
 
             is PreviewContent.Failed -> ErrorState(message = stringResource(current.messageRes))
@@ -786,6 +846,115 @@ private fun PreviewPane(
 }
 
 private val TOP_BAR_INSET = 72.dp
+
+@Composable
+private fun DesktopPdfViewer(
+    file: DriveFile,
+    path: String,
+    snackbarHostState: SnackbarHostState
+) {
+    val pdfRenderer = koinInject<PlatformPdfRenderer>()
+    val pdfFile = remember(path) { File(path) }
+    var pageCount by remember(path) { mutableIntStateOf(0) }
+    var activePage by remember(path) { mutableIntStateOf(0) }
+    var pageBytes by remember(path) { mutableStateOf<ByteArray?>(null) }
+    var loadingPage by remember(path) { mutableStateOf(true) }
+
+    LaunchedEffect(path) {
+        pageCount = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            pdfRenderer.pageCount(pdfFile)
+        }
+        activePage = 0
+    }
+
+    LaunchedEffect(path, activePage, pageCount) {
+        if (pageCount <= 0) {
+            loadingPage = false
+            return@LaunchedEffect
+        }
+        loadingPage = true
+        pageBytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            pdfRenderer.renderPagePng(pdfFile, activePage, widthPx = 1440)
+        }
+        loadingPage = false
+    }
+
+    if (!loadingPage && pageCount <= 0) {
+        OpenExternallyState(
+            icon = Icons.Filled.PictureAsPdf,
+            file = file,
+            path = path,
+            snackbarHostState = snackbarHostState
+        )
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ArzhivaGlassSurface(
+            variant = ArzhivaGlassVariant.ELEVATED,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ArzhivaBadgeChip(
+                    text = if (pageCount > 0) "Page ${activePage + 1} / $pageCount" else "PDF",
+                    tone = ArzhivaTone.TEAL
+                )
+                PreviewPagerButton(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "Previous page",
+                    enabled = activePage > 0,
+                    onClick = { activePage = (activePage - 1).coerceAtLeast(0) }
+                )
+                PreviewPagerButton(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Next page",
+                    enabled = activePage + 1 < pageCount,
+                    onClick = { activePage = (activePage + 1).coerceAtMost((pageCount - 1).coerceAtLeast(0)) }
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                ArzhivaSecondaryButton(
+                    text = stringResource(DesktopRes.string.preview_open_externally),
+                    icon = Icons.AutoMirrored.Filled.OpenInNew,
+                    onClick = { openExternally(path) }
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (loadingPage || pageBytes == null) {
+                LoadingState()
+            } else {
+                val zoomState = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = MAX_ZOOM))
+                AsyncImage(
+                    model = pageBytes,
+                    contentDescription = "Page ${activePage + 1}",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zoomable(state = zoomState)
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun OpenExternallyState(

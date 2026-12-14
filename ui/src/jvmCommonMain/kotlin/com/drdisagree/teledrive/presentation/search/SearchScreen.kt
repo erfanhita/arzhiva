@@ -59,9 +59,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.domain.model.FileCategory
+import com.drdisagree.teledrive.domain.repository.UnifiedSearchHit
 import com.drdisagree.teledrive.presentation.common.AppBackHandler
+import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.components.menu.ActionMenu
 import com.drdisagree.teledrive.presentation.components.collection.CollectionShortcuts
+import com.drdisagree.teledrive.presentation.components.dialog.DeleteChoiceDialog
 import com.drdisagree.teledrive.presentation.components.file.FileListItem
 import com.drdisagree.teledrive.presentation.components.file.FolderRow
 import com.drdisagree.teledrive.presentation.components.scroll.LazyIndexLocator
@@ -76,6 +79,7 @@ import com.drdisagree.teledrive.presentation.components.collection.rememberKeybo
 import com.drdisagree.teledrive.presentation.components.pointer.rememberPointerItems
 import com.drdisagree.teledrive.presentation.designsystem.LocalArzhivaPalette
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaAmbientCanvas
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaBadgeChip
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaEmptyState
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaFilterChip
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaGlassIconButton
@@ -104,6 +108,7 @@ import com.drdisagree.teledrive.resources.common_actions
 import com.drdisagree.teledrive.resources.common_add_favorites
 import com.drdisagree.teledrive.resources.common_back
 import com.drdisagree.teledrive.resources.common_clear
+import com.drdisagree.teledrive.resources.common_confirm_trash_count_title
 import com.drdisagree.teledrive.resources.common_download
 import com.drdisagree.teledrive.resources.common_make_available_offline
 import com.drdisagree.teledrive.resources.common_move_trash
@@ -121,6 +126,7 @@ fun SearchScreen(
     onBack: () -> Unit,
     onOpenFile: (String, PreviewSequence) -> Unit,
     onOpenFolder: (String, String?) -> Unit,
+    onOpenUnifiedHit: (UnifiedSearchHit) -> Unit = {},
     viewModel: SearchViewModel = koinViewModel()
 ) {
     val palette = LocalArzhivaPalette.current
@@ -128,6 +134,7 @@ fun SearchScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var showSelectionMenu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     AppBackHandler(enabled = state.selectionMode) { viewModel.clearSelection() }
 
@@ -142,7 +149,7 @@ fun SearchScreen(
         index >= fileStart || index in folderStart until folderStart + state.folders.size
     }
     val selectionActions = if (state.selectionMode) {
-        searchSelectionActions(state, viewModel, onOpenFolder)
+        searchSelectionActions(state, viewModel, onOpenFolder, onRequestTrash = { confirmDelete = true })
     } else {
         emptyList()
     }
@@ -195,7 +202,7 @@ fun SearchScreen(
         onSelectAll = viewModel::selectAll,
         onDelete = { index ->
             if (!state.selectionMode) fileIdAt(index)?.let(viewModel::toggleSelection)
-            viewModel.trashSelected()
+            if (state.selectionMode || fileIdAt(index) != null) confirmDelete = true
         },
         onBack = onBack,
         onClear = if (state.selectionMode) viewModel::clearSelection else null
@@ -212,7 +219,9 @@ fun SearchScreen(
     val hasActiveFilters = state.query.isNotBlank() ||
         state.filters.category != null ||
         state.filters.backedUpOnly ||
-        state.filters.notBackedUpOnly
+        state.filters.notBackedUpOnly ||
+        state.selectedSourceId != null ||
+        state.selectedTagId != null
 
     ArzhivaAmbientCanvas(
         modifier = Modifier
@@ -302,6 +311,46 @@ fun SearchScreen(
                     }
                 }
 
+                if (state.sources.size > 1 || state.tags.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (state.sources.size > 1) {
+                            ArzhivaFilterChip(
+                                label = "All Sources",
+                                selected = state.selectedSourceId == null,
+                                onClick = { viewModel.setSourceFilter(null) }
+                            )
+                            state.sources.forEach { src ->
+                                ArzhivaFilterChip(
+                                    label = src.displayName,
+                                    selected = state.selectedSourceId == src.id,
+                                    onClick = {
+                                        viewModel.setSourceFilter(
+                                            if (state.selectedSourceId == src.id) null else src.id
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                        state.tags.forEach { tag ->
+                            ArzhivaFilterChip(
+                                label = "#${tag.name}",
+                                selected = state.selectedTagId == tag.id,
+                                onClick = {
+                                    viewModel.setTagFilter(
+                                        if (state.selectedTagId == tag.id) null else tag.id
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -347,7 +396,7 @@ fun SearchScreen(
                         }
                     }
 
-                    state.results.isEmpty() && state.folders.isEmpty() -> {
+                    state.results.isEmpty() && state.folders.isEmpty() && state.unifiedHits.isEmpty() -> {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -370,6 +419,8 @@ fun SearchScreen(
                                             viewModel.setCategory(null)
                                             viewModel.setBackedUpOnly(false)
                                             viewModel.setNotBackedUpOnly(false)
+                                            viewModel.setSourceFilter(null)
+                                            viewModel.setTagFilter(null)
                                         }
                                     } else {
                                         null
@@ -408,6 +459,49 @@ fun SearchScreen(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                if (state.unifiedHits.isNotEmpty()) {
+                                    item(key = "unified_hits_header") {
+                                        SearchSectionHeader(
+                                            title = "UNIFIED MULTI-SOURCE INDEX (${state.unifiedHits.size})",
+                                            modifier = Modifier.animateItem()
+                                        )
+                                    }
+                                    itemsIndexed(
+                                        state.unifiedHits,
+                                        key = { _, hit -> "unified_${hit.entryId}" }
+                                    ) { _, hit ->
+                                        ArzhivaGlassSurface(
+                                            variant = ArzhivaGlassVariant.SOLID,
+                                            onClick = { onOpenUnifiedHit(hit) },
+                                            modifier = Modifier.fillMaxWidth().animateItem()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = hit.name,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = palette.inkPrimary
+                                                    )
+                                                    Text(
+                                                        text = "${hit.relativePath} · ${Formatters.bytes(hit.sizeBytes)}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = palette.inkSecondary
+                                                    )
+                                                }
+                                                ArzhivaBadgeChip(
+                                                    text = hit.sourceName,
+                                                    tone = ArzhivaTone.TEAL
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 if (state.folders.isNotEmpty()) {
                                     item(key = "folders_header") {
                                         SearchSectionHeader(
@@ -515,7 +609,7 @@ fun SearchScreen(
                         icon = Icons.Filled.DeleteOutline,
                         contentDescription = stringResource(Res.string.common_move_trash),
                         tone = ArzhivaTone.DANGER,
-                        onClick = viewModel::trashSelected
+                        onClick = { confirmDelete = true }
                     )
                     Box {
                         ArzhivaGlassIconButton(
@@ -533,13 +627,29 @@ fun SearchScreen(
             }
         }
     }
+
+    if (confirmDelete) {
+        DeleteChoiceDialog(
+            title = stringResource(Res.string.common_confirm_trash_count_title, state.selection.size),
+            onMoveToTrash = {
+                confirmDelete = false
+                viewModel.trashSelected()
+            },
+            onDeletePermanently = {
+                confirmDelete = false
+                viewModel.deleteSelectedPermanently()
+            },
+            onDismiss = { confirmDelete = false }
+        )
+    }
 }
 
 @Composable
 private fun searchSelectionActions(
     state: SearchUiState,
     viewModel: SearchViewModel,
-    onOpenFolder: (String, String?) -> Unit
+    onOpenFolder: (String, String?) -> Unit,
+    onRequestTrash: () -> Unit
 ): List<MenuAction> {
     val selectedFile = state.selectedFiles.singleOrNull()
     val folderId = selectedFile?.folderId
@@ -585,7 +695,7 @@ private fun searchSelectionActions(
             MenuAction(
                 label = stringResource(Res.string.common_move_trash),
                 icon = Icons.Filled.DeleteOutline
-            ) { viewModel.trashSelected() }
+            ) { onRequestTrash() }
         )
     }
 }

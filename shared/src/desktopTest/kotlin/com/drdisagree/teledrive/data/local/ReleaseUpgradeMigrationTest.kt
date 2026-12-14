@@ -2,15 +2,7 @@ package com.drdisagree.teledrive.data.local
 
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import com.drdisagree.teledrive.data.local.database.MIGRATION_10_11
-import com.drdisagree.teledrive.data.local.database.MIGRATION_11_12
-import com.drdisagree.teledrive.data.local.database.MIGRATION_12_13
-import com.drdisagree.teledrive.data.local.database.MIGRATION_13_14
-import com.drdisagree.teledrive.data.local.database.MIGRATION_14_15
-import com.drdisagree.teledrive.data.local.database.MIGRATION_15_16
-import com.drdisagree.teledrive.data.local.database.MIGRATION_16_17
-import com.drdisagree.teledrive.data.local.database.MIGRATION_17_18
-import com.drdisagree.teledrive.data.local.database.MIGRATION_18_19
+import com.drdisagree.teledrive.data.local.database.ALL_MIGRATIONS
 import com.drdisagree.teledrive.data.local.database.TeleDriveDatabase
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -54,10 +46,7 @@ class ReleaseUpgradeMigrationTest {
         )
 
         val database = Room.databaseBuilder<TeleDriveDatabase>(name = file.absolutePath)
-            .addMigrations(
-                MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
-                MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19
-            )
+            .addMigrations(*ALL_MIGRATIONS)
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
             .build()

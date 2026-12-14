@@ -203,6 +203,7 @@ class BackupScanTest {
         fileRepository = object : FileRepository by unused() {
             override suspend fun reviveTrashedCopy(
                 localPath: String,
+                targetChatId: Long?,
                 folderId: suspend () -> String?
             ) = null
         },

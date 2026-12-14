@@ -1,10 +1,5 @@
 package com.drdisagree.teledrive.presentation.channels
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -34,15 +29,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import com.drdisagree.teledrive.presentation.designsystem.icons.ArzhivaIcons as Icons
+import com.drdisagree.teledrive.presentation.designsystem.icons.automirrored.filled.KeyboardArrowRight
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Add
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.AddAPhoto
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Check
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.CleaningServices
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Cloud
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.CloudQueue
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.CloudSync
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.ContentCopy
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Delete
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.DriveFileRenameOutline
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.FolderOpen
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Lock
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.MoreVert
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Refresh
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -56,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -68,6 +71,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.domain.insights.StorageInsights
 import com.drdisagree.teledrive.domain.model.DriveChannel
+import com.drdisagree.teledrive.domain.storage.StorageProviderType
+import com.drdisagree.teledrive.domain.storage.StorageSource
 import com.drdisagree.teledrive.domain.webdav.LocalWebDavState
 import com.drdisagree.teledrive.presentation.common.CollectSnackbarMessages
 import com.drdisagree.teledrive.presentation.common.Formatters
@@ -138,17 +143,40 @@ import org.koin.compose.viewmodel.koinViewModel
 @Composable
 fun ChannelsScreen(
     onBack: () -> Unit,
+    onOpenSource: (String) -> Unit = {},
+    onConnectTelegram: () -> Unit = {},
     viewModel: ChannelsViewModel = koinViewModel()
 ) {
     val palette = LocalArzhivaPalette.current
     val viewport = rememberArzhivaViewportClass()
+    val sources by viewModel.sources.collectAsStateWithLifecycle()
     val channels by viewModel.channels.collectAsStateWithLifecycle()
     val working by viewModel.working.collectAsStateWithLifecycle()
     val insights by viewModel.storageInsights.collectAsStateWithLifecycle()
     val webDav by viewModel.webDavState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val deviceAndCloudSources = remember(sources) {
+        sources.filter { it.type != StorageProviderType.TELEGRAM }
+    }
+    val hasTelegramSource = remember(sources, channels) {
+        channels.isNotEmpty() || sources.any { it.type == StorageProviderType.TELEGRAM }
+    }
+    val activeChannel = remember(channels) { channels.firstOrNull { it.isActive } ?: channels.firstOrNull() }
+    val primaryNonTelegram = remember(deviceAndCloudSources) {
+        deviceAndCloudSources.firstOrNull { it.isDefault } ?: deviceAndCloudSources.firstOrNull()
+    }
+    val activeBrowseSourceId = remember(activeChannel, primaryNonTelegram) {
+        activeChannel?.let { "tg:${it.chatId}" } ?: primaryNonTelegram?.id ?: "local:device"
+    }
+    val activeSummaryName = remember(activeChannel, primaryNonTelegram) {
+        activeChannel?.displayName ?: primaryNonTelegram?.displayName ?: "This Device"
+    }
+
     var showCreate by remember { mutableStateOf(false) }
+    var showAddSource by remember { mutableStateOf(false) }
+    var confirmFreeSpace by remember { mutableStateOf(false) }
+    var renameSourceTarget by remember { mutableStateOf<StorageSource?>(null) }
     var renameTarget by remember { mutableStateOf<DriveChannel?>(null) }
     var deleteTarget by remember { mutableStateOf<DriveChannel?>(null) }
     var pictureTarget by remember { mutableStateOf<DriveChannel?>(null) }
@@ -157,7 +185,8 @@ fun ChannelsScreen(
     CollectSnackbarMessages(viewModel.messages, snackbarHostState)
 
     val listState = rememberLazyListState()
-    val hasModalOpen = showCreate || renameTarget != null || deleteTarget != null || pictureTarget != null
+    val hasModalOpen = showCreate || showAddSource || confirmFreeSpace || renameSourceTarget != null ||
+        renameTarget != null || deleteTarget != null || pictureTarget != null
     val safeBottom = WindowInsets.navigationBars.union(
         WindowInsets.displayCutout.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
     )
@@ -170,8 +199,8 @@ fun ChannelsScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             ArzhivaTopBar(
-                title = stringResource(Res.string.common_storage_channels),
-                subtitle = "Vaults, Storage Insights & Local WebDAV",
+                title = "Clouds & Drives",
+                subtitle = "Manage your device, vaults & cloud accounts",
                 onBack = onBack,
                 backContentDescription = stringResource(Res.string.common_back),
                 actions = {
@@ -182,16 +211,16 @@ fun ChannelsScreen(
                     )
                     if (viewport != ArzhivaViewportClass.COMPACT) {
                         ArzhivaPrimaryButton(
-                            text = stringResource(Res.string.channels_new_drive),
+                            text = "Add Cloud",
                             icon = Icons.Filled.Add,
-                            onClick = { showCreate = true }
+                            onClick = { showAddSource = true }
                         )
                     } else {
                         ArzhivaGlassIconButton(
                             icon = Icons.Filled.Add,
-                            contentDescription = stringResource(Res.string.channels_new_drive),
+                            contentDescription = "Add Cloud",
                             tone = ArzhivaTone.TEAL,
-                            onClick = { showCreate = true }
+                            onClick = { showAddSource = true }
                         )
                     }
                 }
@@ -227,7 +256,7 @@ fun ChannelsScreen(
                             top = 14.dp,
                             bottom = bottomClearance
                         ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         working?.let { label ->
                             item(key = "working-banner") {
@@ -254,25 +283,187 @@ fun ChannelsScreen(
                             }
                         }
 
+                        item(key = "storage-overview") {
+                            StorageOverviewCard(
+                                activeName = activeSummaryName,
+                                deviceCloudCount = deviceAndCloudSources.size,
+                                telegramVaultCount = channels.size,
+                                reclaimableMirrorBytes = insights.reclaimableLocalMirrorBytes,
+                                isWide = isWide,
+                                onBrowseActive = { onOpenSource(activeBrowseSourceId) },
+                                onFreeSpace = { confirmFreeSpace = true }
+                            )
+                        }
+
+                        item(key = "sources-header") {
+                            ArzhivaSectionHeader(
+                                title = "Device & Cloud Drives",
+                                subtitle = "Phone, computer folders, S3, WebDAV, NAS & SFTP",
+                                modifier = Modifier.padding(top = 10.dp)
+                            )
+                        }
+
+                        if (deviceAndCloudSources.isEmpty()) {
+                            item(key = "sources-empty") {
+                                ArzhivaGlassSurface(
+                                    variant = ArzhivaGlassVariant.SOLID,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Add a Local folder, S3 / Cloudflare R2 / Backblaze B2 bucket, WebDAV, Home NAS (SMB), or SFTP server.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.inkSecondary,
+                                        modifier = Modifier.padding(16.dp)
+                                    )
+                                }
+                            }
+                        } else if (isWide && deviceAndCloudSources.size > 1) {
+                            itemsIndexed(
+                                deviceAndCloudSources.chunked(2),
+                                key = { _, pair -> "src-row:${pair.first().id}" }
+                            ) { _, pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    pair.forEach { source ->
+                                        StorageSourceRow(
+                                            source = source,
+                                            onOpen = { onOpenSource(source.id) },
+                                            onSetDefault = { viewModel.setDefaultSource(source.id) },
+                                            onRename = { renameSourceTarget = source },
+                                            onRemove = { viewModel.removeSource(source.id) },
+                                            canRemove = source.id != "local:device",
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        } else {
+                            itemsIndexed(deviceAndCloudSources, key = { _, it -> "src:${it.id}" }) { _, source ->
+                                StorageSourceRow(
+                                    source = source,
+                                    onOpen = { onOpenSource(source.id) },
+                                    onSetDefault = { viewModel.setDefaultSource(source.id) },
+                                    onRename = { renameSourceTarget = source },
+                                    onRemove = { viewModel.removeSource(source.id) },
+                                    canRemove = source.id != "local:device"
+                                )
+                            }
+                        }
+
                         item(key = "vaults-header") {
-                            ArzhivaSectionHeader(title = "YOUR PRIVATE VAULTS")
+                            ArzhivaSectionHeader(
+                                title = "Telegram Private Vaults",
+                                subtitle = if (hasTelegramSource) {
+                                    "Tap a vault to make it active or browse its files"
+                                } else {
+                                    "Optional unlimited private encrypted vaults"
+                                },
+                                trailing = if (hasTelegramSource) {
+                                    {
+                                        ArzhivaSecondaryButton(
+                                            text = stringResource(Res.string.channels_new_drive),
+                                            onClick = { showCreate = true }
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier.padding(top = 10.dp)
+                            )
                         }
 
                         if (channels.isEmpty()) {
                             item(key = "empty-vaults") {
-                                ArzhivaEmptyState(
-                                    icon = Icons.Filled.CloudQueue,
-                                    title = stringResource(Res.string.channels_no_drives_yet),
-                                    description = stringResource(Res.string.channels_create_one_arzhiva_store),
-                                    actionLabel = stringResource(Res.string.channels_new_drive),
-                                    onAction = { showCreate = true }
-                                )
+                                if (hasTelegramSource) {
+                                    ArzhivaEmptyState(
+                                        icon = Icons.Filled.CloudQueue,
+                                        title = stringResource(Res.string.channels_no_drives_yet),
+                                        description = stringResource(Res.string.channels_create_one_arzhiva_store),
+                                        actionLabel = stringResource(Res.string.channels_new_drive),
+                                        onAction = { showCreate = true }
+                                    )
+                                } else {
+                                    ArzhivaGlassSurface(
+                                        variant = ArzhivaGlassVariant.TINTED,
+                                        accentBorder = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(ArzhivaSpacing.RadiusCard))
+                                            .clickable(role = Role.Button, onClick = onConnectTelegram)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(44.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(palette.telemetryCobaltSubtle),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.CloudQueue,
+                                                        contentDescription = null,
+                                                        tint = palette.telemetryCobalt,
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                }
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "Telegram Cloud Not Connected",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = palette.inkPrimary
+                                                    )
+                                                    Text(
+                                                        text = "Connect Telegram anytime for unlimited encrypted vaults. Your local & NAS drives already work offline.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = palette.inkSecondary
+                                                    )
+                                                }
+                                                if (isWide) {
+                                                    ArzhivaSecondaryButton(
+                                                        text = "Connect Telegram",
+                                                        tone = ArzhivaTone.COBALT,
+                                                        onClick = onConnectTelegram
+                                                    )
+                                                }
+                                            }
+                                            if (!isWide) {
+                                                ArzhivaSecondaryButton(
+                                                    text = "Connect Telegram",
+                                                    tone = ArzhivaTone.COBALT,
+                                                    onClick = onConnectTelegram,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         } else {
                             itemsIndexed(channels, key = { _, it -> it.chatId }) { index, channel ->
                                 ChannelRow(
                                     channel = channel,
+                                    isWide = isWide,
                                     onOpen = { viewModel.switchTo(channel.chatId) },
+                                    onBrowse = { onOpenSource("tg:${channel.chatId}") },
                                     onRename = { renameTarget = channel },
                                     onChangePicture = { pictureTarget = channel },
                                     onDelete = { deleteTarget = channel },
@@ -286,13 +477,18 @@ fun ChannelsScreen(
                         }
 
                         item(key = "insights-section") {
-                            StorageInsightsCard(insights = insights, isWide = isWide)
+                            StorageInsightsCard(
+                                insights = insights,
+                                isWide = isWide,
+                                onFreeUpLocalSpace = { confirmFreeSpace = true }
+                            )
                         }
 
                         if (webDav.supported) {
                             item(key = "webdav-section") {
                                 LocalWebDavCard(
                                     state = webDav,
+                                    isWide = isWide,
                                     onStart = viewModel::startWebDav,
                                     onStop = viewModel::stopWebDav,
                                     onRegenerateToken = viewModel::regenerateWebDavToken,
@@ -313,6 +509,32 @@ fun ChannelsScreen(
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(safeBottom)
                 .padding(bottom = LocalBottomBarInset.current + 12.dp)
+        )
+    }
+
+    if (showAddSource) {
+        AddSourceDialog(
+            onConnectTelegram = onConnectTelegram,
+            onTestConnection = viewModel::testSourceConnection,
+            onSave = { source, secretJson ->
+                showAddSource = false
+                viewModel.addOrUpdateSource(source, secretJson)
+            },
+            onDismiss = { showAddSource = false }
+        )
+    }
+
+    renameSourceTarget?.let { source ->
+        ChannelNameDialog(
+            title = "Rename Source",
+            description = "Update how this storage source appears in Arzhiva",
+            confirmLabel = stringResource(Res.string.common_rename),
+            initialValue = source.displayName,
+            onConfirm = { newName ->
+                renameSourceTarget = null
+                viewModel.renameSource(source.id, newName)
+            },
+            onDismiss = { renameSourceTarget = null }
         )
     }
 
@@ -380,12 +602,157 @@ fun ChannelsScreen(
             onDismiss = { deleteTarget = null }
         )
     }
+
+    if (confirmFreeSpace && insights.crossSourceMirrors.isNotEmpty()) {
+        val paths = insights.crossSourceMirrors.flatMap { it.localPaths }.distinct()
+        ArzhivaGlassDialog(
+            onDismissRequest = { confirmFreeSpace = false },
+            title = "Free Up Local Space",
+            subtitle = "${paths.size} verified file(s) already mirrored to cloud/NAS (${Formatters.bytes(insights.reclaimableLocalMirrorBytes)}) will be removed from local device storage only.",
+            actions = {
+                ArzhivaSecondaryButton(
+                    text = stringResource(Res.string.common_cancel),
+                    onClick = { confirmFreeSpace = false }
+                )
+                Spacer(Modifier.width(10.dp))
+                ArzhivaPrimaryButton(
+                    text = "Free Up Space",
+                    enabled = paths.isNotEmpty(),
+                    onClick = {
+                        confirmFreeSpace = false
+                        viewModel.freeUpLocalMirrors(paths)
+                    }
+                )
+            }
+        ) {
+            Text(
+                text = insights.crossSourceMirrors.take(5).joinToString("\n") {
+                    "• ${it.displayName} (${it.cloudSourceNames.joinToString(", ")})"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.inkSecondary
+            )
+        }
+    }
 }
 
 @Composable
-private fun StorageInsightsCard(insights: StorageInsights, isWide: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ArzhivaSectionHeader(title = "STORAGE INSIGHTS")
+private fun StorageOverviewCard(
+    activeName: String,
+    deviceCloudCount: Int,
+    telegramVaultCount: Int,
+    reclaimableMirrorBytes: Long,
+    isWide: Boolean,
+    onBrowseActive: () -> Unit,
+    onFreeSpace: () -> Unit
+) {
+    val palette = LocalArzhivaPalette.current
+    val summaryText = buildString {
+        append(if (deviceCloudCount == 1) "1 drive ready" else "$deviceCloudCount drives ready")
+        if (telegramVaultCount > 0) {
+            append(" · ")
+            append(if (telegramVaultCount == 1) "1 Telegram vault" else "$telegramVaultCount Telegram vaults")
+        }
+    }
+    ArzhivaGlassSurface(
+        variant = ArzhivaGlassVariant.FROSTED,
+        shape = RoundedCornerShape(ArzhivaSpacing.RadiusCard),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.accentSubtle),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Storage,
+                        contentDescription = null,
+                        tint = palette.accentPrimary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Active: $activeName",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = summaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (isWide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ArzhivaSecondaryButton(
+                            text = "Browse Files",
+                            icon = Icons.Filled.FolderOpen,
+                            onClick = onBrowseActive
+                        )
+                        if (reclaimableMirrorBytes > 0L) {
+                            ArzhivaSecondaryButton(
+                                text = "Free ${Formatters.bytes(reclaimableMirrorBytes)}",
+                                icon = Icons.Filled.CleaningServices,
+                                tone = ArzhivaTone.AMBER,
+                                onClick = onFreeSpace
+                            )
+                        }
+                    }
+                } else {
+                    ArzhivaSecondaryButton(
+                        text = "Open",
+                        onClick = onBrowseActive
+                    )
+                }
+            }
+            if (!isWide && reclaimableMirrorBytes > 0L) {
+                ArzhivaSecondaryButton(
+                    text = "Free ${Formatters.bytes(reclaimableMirrorBytes)} on Device",
+                    icon = Icons.Filled.CleaningServices,
+                    tone = ArzhivaTone.AMBER,
+                    onClick = onFreeSpace,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageInsightsCard(
+    insights: StorageInsights,
+    isWide: Boolean,
+    onFreeUpLocalSpace: () -> Unit = {}
+) {
+    val palette = LocalArzhivaPalette.current
+    Column(
+        modifier = Modifier.padding(top = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ArzhivaSectionHeader(
+            title = "Storage Health",
+            subtitle = "Deduplication, large transfers & encryption status"
+        )
         if (isWide) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -399,14 +766,14 @@ private fun StorageInsightsCard(insights: StorageInsights, isWide: Boolean) {
                     modifier = Modifier.weight(1f)
                 )
                 ArzhivaStatTile(
-                    label = "Multi-Part 512M+",
-                    value = insights.multiPartVaultFiles.toString(),
-                    caption = "${insights.largeFilesCount} >= 100 MiB",
+                    label = "Large Files",
+                    value = insights.largeFilesCount.toString(),
+                    caption = "${insights.multiPartVaultFiles} multi-part",
                     tone = ArzhivaTone.COBALT,
                     modifier = Modifier.weight(1f)
                 )
                 ArzhivaStatTile(
-                    label = "Verified Hashes",
+                    label = "Protected Files",
                     value = insights.hashVerifiedFiles.toString(),
                     caption = "${insights.encryptedFiles} encrypted",
                     tone = ArzhivaTone.NEUTRAL,
@@ -427,20 +794,54 @@ private fun StorageInsightsCard(insights: StorageInsights, isWide: Boolean) {
                         modifier = Modifier.weight(1f)
                     )
                     ArzhivaStatTile(
-                        label = "Multi-Part",
-                        value = insights.multiPartVaultFiles.toString(),
-                        caption = "${insights.largeFilesCount} >= 100 MiB",
+                        label = "Large Files",
+                        value = insights.largeFilesCount.toString(),
+                        caption = "${insights.multiPartVaultFiles} multi-part",
                         tone = ArzhivaTone.COBALT,
                         modifier = Modifier.weight(1f)
                     )
                 }
                 ArzhivaStatTile(
-                    label = "Verified Hashes",
+                    label = "Protected Files",
                     value = insights.hashVerifiedFiles.toString(),
                     caption = "${insights.encryptedFiles} encrypted vault items",
                     tone = ArzhivaTone.NEUTRAL,
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+        }
+        if (insights.crossSourceMirrors.isNotEmpty()) {
+            ArzhivaGlassSurface(
+                variant = ArzhivaGlassVariant.TINTED,
+                accentBorder = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${insights.crossSourceMirrors.size} Cloud-Verified Local Mirror(s)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = palette.inkPrimary
+                        )
+                        Text(
+                            text = "${Formatters.bytes(insights.reclaimableLocalMirrorBytes)} safely mirrored in remote vaults",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    ArzhivaSecondaryButton(
+                        text = "Free Up Local Space",
+                        tone = ArzhivaTone.AMBER,
+                        onClick = onFreeUpLocalSpace
+                    )
+                }
             }
         }
     }
@@ -450,6 +851,7 @@ private fun StorageInsightsCard(insights: StorageInsights, isWide: Boolean) {
 @Composable
 private fun LocalWebDavCard(
     state: LocalWebDavState,
+    isWide: Boolean,
     onStart: (Int) -> Unit,
     onStop: () -> Unit,
     onRegenerateToken: () -> Unit,
@@ -459,8 +861,14 @@ private fun LocalWebDavCard(
     val clipboard = LocalClipboardManager.current
     var portInput by remember(state.port) { mutableStateOf(state.port.toString()) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ArzhivaSectionHeader(title = "LOCAL WEBDAV BRIDGE (READ-ONLY)")
+    Column(
+        modifier = Modifier.padding(top = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ArzhivaSectionHeader(
+            title = "Local WebDAV Server",
+            subtitle = "Mount your active vault on 127.0.0.1 in your computer file manager"
+        )
         ArzhivaGlassSurface(
             variant = if (state.running) ArzhivaGlassVariant.TINTED else ArzhivaGlassVariant.SOLID,
             accentBorder = state.running,
@@ -468,46 +876,74 @@ private fun LocalWebDavCard(
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
-                            text = "Mount Active Vault on 127.0.0.1",
+                            text = "Local Network Access (127.0.0.1)",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = palette.inkPrimary
                         )
-                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Exposes folder tree & locally cached unencrypted files over read-only WebDAV with tokenized SHA-256 auth.",
+                            text = "Open folders & cached files from Windows Explorer, Finder, or Linux Files in read-only mode.",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.inkSecondary
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
                     ArzhivaBadgeChip(
-                        text = if (state.running) "LISTENING" else "STOPPED",
-                        tone = if (state.running) ArzhivaTone.TEAL else ArzhivaTone.NEUTRAL,
-                        forceLtrText = true
+                        text = if (state.running) "Running" else "Off",
+                        tone = if (state.running) ArzhivaTone.TEAL else ArzhivaTone.NEUTRAL
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Port (1024-65535)",
                         style = MaterialTheme.typography.labelMedium,
                         color = LocalArzhivaPalette.current.inkSecondary,
                         fontWeight = FontWeight.Medium
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    if (isWide) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ArzhivaGlassTextField(
+                                value = portInput,
+                                onValueChange = { if (it.length <= 5 && it.all(Char::isDigit)) portInput = it },
+                                placeholder = "8085",
+                                label = null,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                forceLtrInput = true,
+                                modifier = Modifier.width(132.dp)
+                            )
+                            if (state.running) {
+                                ArzhivaSecondaryButton(
+                                    text = "Stop",
+                                    tone = ArzhivaTone.DANGER,
+                                    onClick = onStop
+                                )
+                                ArzhivaSecondaryButton(
+                                    text = "Rotate Token",
+                                    onClick = onRegenerateToken
+                                )
+                            } else {
+                                ArzhivaPrimaryButton(
+                                    text = "Start WebDAV",
+                                    onClick = { onStart(portInput.toIntOrNull() ?: LocalWebDavState.DEFAULT_PORT) }
+                                )
+                            }
+                        }
+                    } else {
                         ArzhivaGlassTextField(
                             value = portInput,
                             onValueChange = { if (it.length <= 5 && it.all(Char::isDigit)) portInput = it },
@@ -515,22 +951,30 @@ private fun LocalWebDavCard(
                             label = null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             forceLtrInput = true,
-                            modifier = Modifier.width(150.dp)
+                            modifier = Modifier.fillMaxWidth()
                         )
                         if (state.running) {
-                            ArzhivaSecondaryButton(
-                                text = "Stop",
-                                tone = ArzhivaTone.DANGER,
-                                onClick = onStop
-                            )
-                            ArzhivaSecondaryButton(
-                                text = "Rotate",
-                                onClick = onRegenerateToken
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                ArzhivaSecondaryButton(
+                                    text = "Stop",
+                                    tone = ArzhivaTone.DANGER,
+                                    onClick = onStop,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ArzhivaSecondaryButton(
+                                    text = "Rotate",
+                                    onClick = onRegenerateToken,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         } else {
                             ArzhivaPrimaryButton(
                                 text = "Start WebDAV",
-                                onClick = { onStart(portInput.toIntOrNull() ?: LocalWebDavState.DEFAULT_PORT) }
+                                onClick = { onStart(portInput.toIntOrNull() ?: LocalWebDavState.DEFAULT_PORT) },
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -557,9 +1001,9 @@ private fun LocalWebDavCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            ArzhivaGlassIconButton(
+                            ArzhivaSecondaryButton(
+                                text = "Copy",
                                 icon = Icons.Filled.ContentCopy,
-                                contentDescription = "Copy WebDAV URL",
                                 onClick = {
                                     clipboard.setText(AnnotatedString(url))
                                     onCopied()
@@ -584,7 +1028,9 @@ private fun LocalWebDavCard(
 @Composable
 private fun ChannelRow(
     channel: DriveChannel,
+    isWide: Boolean,
     onOpen: () -> Unit,
+    onBrowse: () -> Unit,
     onRename: () -> Unit,
     onChangePicture: () -> Unit,
     onDelete: () -> Unit,
@@ -595,6 +1041,17 @@ private fun ChannelRow(
     var showMenu by remember { mutableStateOf(false) }
     val palette = LocalArzhivaPalette.current
     val actions = buildList {
+        add(
+            MenuAction(
+                label = "Browse Files",
+                icon = Icons.Filled.FolderOpen,
+                emphasized = true,
+                onClick = {
+                    if (!channel.isActive) onOpen()
+                    onBrowse()
+                }
+            )
+        )
         add(
             MenuAction(
                 label = stringResource(Res.string.common_rename),
@@ -614,6 +1071,7 @@ private fun ChannelRow(
                 MenuAction(
                     label = stringResource(Res.string.channels_delete_telegram),
                     icon = Icons.Filled.Delete,
+                    destructive = true,
                     onClick = onDelete
                 )
             )
@@ -626,29 +1084,45 @@ private fun ChannelRow(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(ArzhivaSpacing.RadiusCard))
-            .clickable(enabled = !channel.isActive, role = Role.Button, onClick = onOpen)
+            .clickable(
+                role = Role.Button,
+                onClick = if (channel.isActive) onBrowse else onOpen
+            )
             .focusable(enabled = channel.isActive)
             .semantics { selected = channel.isActive }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            ChannelAvatar(channel = channel)
+            ChannelAvatar(channel = channel, size = 46.dp)
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 14.dp)
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
-                    text = channel.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = channel.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (channel.isActive) {
+                        ArzhivaBadgeChip(
+                            text = "Active",
+                            tone = ArzhivaTone.TEAL,
+                            icon = Icons.Filled.Check
+                        )
+                    }
+                }
                 Text(
                     text = channelSubtitle(
                         channel,
@@ -661,26 +1135,18 @@ private fun ChannelRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            AnimatedVisibility(
-                visible = channel.isActive,
-                enter = scaleIn() + fadeIn(),
-                exit = scaleOut() + fadeOut()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .padding(end = 6.dp)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(palette.accentSubtle),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = stringResource(Res.string.channels_open_drive),
-                        tint = palette.accentPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+            if (isWide) {
+                ArzhivaSecondaryButton(
+                    text = if (channel.isActive) "Open" else "Use",
+                    onClick = if (channel.isActive) onBrowse else onOpen
+                )
+            } else if (channel.isActive) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Open drive",
+                    tint = palette.accentPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
             Box {
                 ArzhivaGlassIconButton(
@@ -800,6 +1266,153 @@ private fun ChannelNameDialog(
                 keyboardOptions = KeyboardOptions(),
                 modifier = Modifier.fillMaxWidth().dpadExit()
             )
+        }
+    }
+}
+
+@Composable
+private fun StorageSourceRow(
+    source: StorageSource,
+    onOpen: () -> Unit,
+    onSetDefault: () -> Unit,
+    onRename: () -> Unit,
+    onRemove: () -> Unit,
+    canRemove: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalArzhivaPalette.current
+    var showMenu by remember { mutableStateOf(false) }
+
+    val (providerIcon: ImageVector, iconTint, iconBg) = when (source.type) {
+        StorageProviderType.LOCAL -> Triple(Icons.Filled.FolderOpen, palette.accentPrimary, palette.accentSubtle)
+        StorageProviderType.S3 -> Triple(Icons.Filled.Cloud, palette.telemetryCobalt, palette.telemetryCobaltSubtle)
+        StorageProviderType.WEBDAV -> Triple(Icons.Filled.CloudSync, palette.statusSuccess, palette.statusSuccessSubtle)
+        StorageProviderType.SMB -> Triple(Icons.Filled.Storage, palette.vaultAmber, palette.vaultAmberSubtle)
+        StorageProviderType.SFTP -> Triple(Icons.Filled.Lock, palette.accentPrimary, palette.accentSubtle)
+        else -> Triple(Icons.Filled.CloudQueue, palette.inkSecondary, palette.surfaceOverlay)
+    }
+
+    val actions = buildList {
+        add(
+            MenuAction(
+                label = "Open in Files",
+                icon = Icons.Filled.FolderOpen,
+                emphasized = true,
+                onClick = onOpen
+            )
+        )
+        if (!source.isDefault) {
+            add(
+                MenuAction(
+                    label = "Set as Default",
+                    icon = Icons.Filled.Check,
+                    onClick = onSetDefault
+                )
+            )
+        }
+        add(
+            MenuAction(
+                label = "Rename",
+                icon = Icons.Filled.DriveFileRenameOutline,
+                onClick = onRename
+            )
+        )
+        if (canRemove) {
+            add(
+                MenuAction(
+                    label = "Remove Source",
+                    icon = Icons.Filled.Delete,
+                    destructive = true,
+                    onClick = onRemove
+                )
+            )
+        }
+    }
+
+    val locationSubtitle = remember(source) {
+        when {
+            source.id == "local:device" -> "Device storage, photos, PDFs & folders"
+            else -> listOfNotNull(
+                source.type.displayName,
+                source.endpoint?.takeIf { it.isNotBlank() },
+                source.rootPath?.takeIf { it.isNotBlank() }
+            ).joinToString(" · ")
+        }
+    }
+
+    ArzhivaGlassSurface(
+        variant = if (source.isDefault) ArzhivaGlassVariant.TINTED else ArzhivaGlassVariant.SOLID,
+        accentBorder = source.isDefault,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(ArzhivaSpacing.RadiusCard))
+            .clickable(role = Role.Button, onClick = onOpen)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 13.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = providerIcon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = source.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (source.isDefault) {
+                        ArzhivaBadgeChip(
+                            text = "Default",
+                            tone = ArzhivaTone.TEAL
+                        )
+                    }
+                }
+                Text(
+                    text = locationSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box {
+                ArzhivaGlassIconButton(
+                    icon = Icons.Filled.MoreVert,
+                    contentDescription = "Source options",
+                    onClick = { showMenu = true }
+                )
+                ActionMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    actions = actions
+                )
+            }
         }
     }
 }

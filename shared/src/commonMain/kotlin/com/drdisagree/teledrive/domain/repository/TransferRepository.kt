@@ -5,6 +5,12 @@ import com.drdisagree.teledrive.domain.model.TransferTask
 import com.drdisagree.teledrive.domain.model.TransferSection
 import kotlinx.coroutines.flow.Flow
 
+data class TransferCleanupSummary(
+    val cancelledTransfers: Int = 0,
+    val removedPendingFiles: Int = 0,
+    val freedScratchBytes: Long = 0L
+)
+
 interface TransferRepository {
 
     /** Bounded, because a backup can queue tens of thousands of transfers. */
@@ -19,6 +25,9 @@ interface TransferRepository {
     fun observeActiveDownloads(): Flow<List<TransferTask>>
 
     suspend fun enqueueUpload(fileId: String, priority: Int = 0): AppResult<String>
+
+    suspend fun enqueueMoveUpload(fileId: String, priority: Int = 0): AppResult<String> =
+        enqueueUpload(fileId, priority)
 
     suspend fun enqueuePendingUploads(): AppResult<Int>
 
@@ -45,6 +54,16 @@ interface TransferRepository {
     suspend fun resumeAll()
 
     suspend fun cancelAll()
+
+    /**
+     * Cancels all queued, running, paused, and failed transfers, removes unfinished local-only
+     * catalog rows for those cancelled uploads, clears cancelled queue entries, and wipes temporary
+     * encrypted/chunk staging files without ever touching original files on the user's device.
+     */
+    suspend fun cancelAllAndCleanup(): TransferCleanupSummary {
+        cancelAll()
+        return TransferCleanupSummary()
+    }
 
     suspend fun clearFinished()
 

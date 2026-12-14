@@ -62,6 +62,7 @@
     <string name="nav_my_data">MyData</string>
     <string name="nav_gallery">Photos &amp; Videos</string>
     <string name="nav_home">Home</string>
+    <string name="nav_nearby">Send</string>
     <string name="nav_transfers">Transfers</string>
     <string name="nav_settings">Settings</string>
 
@@ -852,6 +853,8 @@
     <string name="permission_separator"> and </string>
     <string name="permission_videos_rationale">Needed to back up videos</string>
     <string name="permission_videos_title">Videos</string>
+    <string name="permission_audio_rationale">Needed to browse and back up music and audio files</string>
+    <string name="permission_audio_title">Audio &amp; Music</string>
     <string name="permissions_allowed">Allowed</string>
     <string name="permissions_not_allowed">Not allowed</string>
     <string name="permissions_not_allowed_optional">Not allowed, optional</string>
@@ -882,8 +885,8 @@
     <string name="about_github_profile_title">GitHub Profile</string>
     <string name="about_github_subtitle">github.com/erfanhita/arzhiva</string>
     <string name="about_github_title">Source Code on GitHub</string>
-    <string name="about_license_subtitle">Open-source derivative of TeleDrive · Apache 2.0</string>
-    <string name="about_license_title">Apache License 2.0</string>
+    <string name="about_license_subtitle">GNU AGPLv3 copyleft · TeleDrive base (Apache 2.0)</string>
+    <string name="about_license_title">GNU AGPLv3 License</string>
     <string name="about_maintainer_credit">Maintained by Erfan Hita · github.com/erfanhita</string>
     <string name="about_no_update">You are on the latest version</string>
     <string name="about_platform_android">Android</string>
@@ -1007,4 +1010,18 @@
     <string name="channels_remove_picture">Remove picture</string>
     <string name="channels_updating_picture">Updating picture…</string>
     <string name="error_image_unreadable">Couldn\'t read that image</string>
+    <string name="device_cat_folders">Folders</string>
+    <string name="device_cat_photos">Photos</string>
+    <string name="device_cat_videos">Videos</string>
+    <string name="device_cat_pdfs">PDFs</string>
+    <string name="device_cat_docs">Docs</string>
+    <string name="device_cat_audio">Audio</string>
+    <string name="device_cat_archives">Archives</string>
+    <string name="device_cat_allow">Allow</string>
+    <string name="device_cat_grant_media_hint">Allow access to see all %1$s on your device</string>
+    <string name="device_cat_grant_all_files_hint">Allow file access to find all PDFs and documents</string>
+    <string name="device_cat_pick_system_files">Pick files from system…</string>
+    <string name="device_cat_pick_system_folder">Pick folder from system…</string>
+    <string name="home_upload_from_device">Upload Files</string>
+    <string name="home_device_photos">Device Photos</string>
 </resources>

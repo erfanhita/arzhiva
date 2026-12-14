@@ -29,6 +29,7 @@ data class TransferEntity(
     val backupSessionId: String? = null,
     val speedBytesPerSecond: Long = 0,
     val stage: TransferStage? = null,
+    val deleteAfterUpload: Boolean = false,
     val createdAt: Long,
     val updatedAt: Long,
     val completedAt: Long? = null

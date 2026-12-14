@@ -20,6 +20,7 @@ import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferTask
 import com.drdisagree.teledrive.domain.model.TransferType
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
+import com.drdisagree.teledrive.domain.repository.TransferCleanupSummary
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.usecase.ValidateUploadUseCase
 import kotlinx.coroutines.flow.Flow
@@ -70,6 +71,9 @@ class TransferRepositoryImpl(
 
     override suspend fun enqueueUpload(fileId: String, priority: Int): AppResult<String> =
         enqueue(fileId, TransferType.UPLOAD, priority)
+
+    override suspend fun enqueueMoveUpload(fileId: String, priority: Int): AppResult<String> =
+        enqueue(fileId, TransferType.UPLOAD, priority, deleteAfterUpload = true)
 
     /**
      * Orphans whose bytes exist are queued again; ones with nothing on disk or in Telegram are
@@ -209,14 +213,17 @@ class TransferRepositoryImpl(
         fileId: String,
         type: TransferType,
         priority: Int,
-        sessionId: String? = null
+        sessionId: String? = null,
+        deleteAfterUpload: Boolean = false
     ): AppResult<String> {
         val entity = fileDao.byId(fileId) ?: return AppResult.Failure(AppError.NotFound)
         if (entity.localPath == null) {
             return AppResult.Failure(AppError.NoLocalCopy)
         }
-        transferDao.unfinishedIdsForFiles(listOf(fileId)).firstOrNull()
-            ?.let { return AppResult.Success(it) }
+        transferDao.unfinishedIdsForFiles(listOf(fileId)).firstOrNull()?.let { existingId ->
+            if (deleteAfterUpload) transferDao.setDeleteAfterUpload(existingId, true)
+            return AppResult.Success(existingId)
+        }
 
 
         val limits = currentLimits()
@@ -235,8 +242,10 @@ class TransferRepositoryImpl(
         )?.let { return AppResult.Failure(it) }
 
         return enqueueLock.withLock {
-            transferDao.unfinishedIdsForFiles(listOf(fileId)).firstOrNull()
-                ?.let { return@withLock AppResult.Success(it) }
+            transferDao.unfinishedIdsForFiles(listOf(fileId)).firstOrNull()?.let { existingId ->
+                if (deleteAfterUpload) transferDao.setDeleteAfterUpload(existingId, true)
+                return@withLock AppResult.Success(existingId)
+            }
             fileDao.setBackupStateIfLocalOnly(entity.id, BackupState.QUEUED)
             insertTransfer(
                 entity.id,
@@ -245,7 +254,8 @@ class TransferRepositoryImpl(
                 entity.chatId,
                 type,
                 priority,
-                sessionId
+                sessionId,
+                deleteAfterUpload
             )
         }
     }
@@ -257,7 +267,8 @@ class TransferRepositoryImpl(
         chatId: Long?,
         type: TransferType,
         priority: Int,
-        sessionId: String?
+        sessionId: String?,
+        deleteAfterUpload: Boolean = false
     ): AppResult<String> {
         val now = System.currentTimeMillis()
         val transfer = TransferEntity(
@@ -273,6 +284,7 @@ class TransferRepositoryImpl(
             state = TransferState.QUEUED,
             priority = priority,
             backupSessionId = sessionId,
+            deleteAfterUpload = deleteAfterUpload,
             createdAt = now,
             updatedAt = now
         )
@@ -337,6 +349,23 @@ class TransferRepositoryImpl(
         transferDao.cancelAll(System.currentTimeMillis())
         syncFileStates()
         backupSessionTracker.refreshActive()
+    }
+
+    override suspend fun cancelAllAndCleanup(): TransferCleanupSummary {
+        val cancelled = transferDao.cancelAll(System.currentTimeMillis())
+        val removedFiles = fileDao.deleteCancelledUploadEntries() + fileDao.deleteCancelledBackupEntries()
+        transferDao.deleteCancelledAndFailed()
+        syncFileStates()
+        backupSessionTracker.refreshActive()
+        val freedBytes = runCatching {
+            val referenced = fileDao.allLocalPaths().toSet()
+            storageInspector.clearAllUploadScratch(referenced)
+        }.getOrDefault(0L)
+        return TransferCleanupSummary(
+            cancelledTransfers = cancelled,
+            removedPendingFiles = removedFiles,
+            freedScratchBytes = freedBytes
+        )
     }
 
     override suspend fun retry(id: String) {

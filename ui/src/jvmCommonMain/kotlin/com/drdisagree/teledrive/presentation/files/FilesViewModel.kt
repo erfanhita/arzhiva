@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.files.DeleteConsentRequest
 import com.drdisagree.teledrive.core.files.FileImporter
@@ -13,6 +14,11 @@ import com.drdisagree.teledrive.core.files.ImportSource
 import com.drdisagree.teledrive.core.files.ImportedFile
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.files.PendingShare
+import com.drdisagree.teledrive.core.files.SpaceCleanupScheduler
+import com.drdisagree.teledrive.core.files.UploadPreflightScanner
+import com.drdisagree.teledrive.core.transfer.CrossSourceTransferCoordinator
+import com.drdisagree.teledrive.domain.localsend.LocalSendPeer
+import com.drdisagree.teledrive.domain.localsend.LocalSendRepository
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.DriveFolder
 import com.drdisagree.teledrive.domain.model.FileQuerySpec
@@ -20,19 +26,35 @@ import com.drdisagree.teledrive.domain.model.FileSortField
 import com.drdisagree.teledrive.domain.model.SortDirection
 import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.model.ViewMode
+import com.drdisagree.teledrive.domain.repository.ChannelRepository
 import com.drdisagree.teledrive.domain.repository.FileRepository
+import com.drdisagree.teledrive.domain.repository.FileVersionRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
+import com.drdisagree.teledrive.domain.repository.StorageSourceRepository
 import com.drdisagree.teledrive.domain.repository.SyncRepository
+import com.drdisagree.teledrive.domain.repository.TagRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
+import com.drdisagree.teledrive.domain.repository.UnifiedSearchRepository
+import com.drdisagree.teledrive.domain.storage.CrossSourceTransferMode
+import com.drdisagree.teledrive.domain.storage.CrossSourceTransferRequest
+import com.drdisagree.teledrive.domain.storage.FileTag
+import com.drdisagree.teledrive.domain.storage.DeviceFileCategory
+import com.drdisagree.teledrive.domain.storage.FileVersion
+import com.drdisagree.teledrive.domain.storage.StorageEntry
+import com.drdisagree.teledrive.domain.storage.StorageProviderType
+import com.drdisagree.teledrive.domain.storage.StorageSource
 import com.drdisagree.teledrive.domain.usecase.MakeAvailableOfflineUseCase
 import com.drdisagree.teledrive.presentation.common.ListPosition
 import com.drdisagree.teledrive.presentation.common.UiText
 import com.drdisagree.teledrive.presentation.common.toUiText
+import com.drdisagree.teledrive.presentation.permissions.AppPermission
+import com.drdisagree.teledrive.presentation.permissions.PermissionChecker
 import com.drdisagree.teledrive.presentation.components.collection.GridZoomLevel
 import com.drdisagree.teledrive.presentation.components.collection.SelectionCapabilities
 import com.drdisagree.teledrive.presentation.components.collection.zoomedIn
 import com.drdisagree.teledrive.presentation.components.collection.zoomedOut
+import com.drdisagree.teledrive.presentation.components.dialog.UploadReviewUiState
 import com.drdisagree.teledrive.presentation.navigation.Route
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.files_copied_all
@@ -64,9 +86,12 @@ import com.drdisagree.teledrive.resources.note_not_editable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,7 +125,16 @@ class FilesViewModel(
     private val fileImporter: FileImporter,
     private val pendingShare: PendingShare,
     private val makeAvailableOffline: MakeAvailableOfflineUseCase,
-    private val clipboard: FileClipboard
+    private val clipboard: FileClipboard,
+    private val storageSourceRepository: StorageSourceRepository? = null,
+    private val crossSourceTransferCoordinator: CrossSourceTransferCoordinator? = null,
+    private val localSendRepository: LocalSendRepository? = null,
+    private val unifiedSearchRepository: UnifiedSearchRepository? = null,
+    private val tagRepository: TagRepository? = null,
+    private val fileVersionRepository: FileVersionRepository? = null,
+    private val permissionChecker: PermissionChecker? = null,
+    private val channelRepository: ChannelRepository? = null,
+    private val spaceCleanupScheduler: SpaceCleanupScheduler? = null
 ) : ViewModel() {
 
     private val filesRoute: Route.Files? = runCatching { savedStateHandle.toRoute<Route.Files>() }.getOrNull()
@@ -145,11 +179,816 @@ class FilesViewModel(
     private val _infoTarget = MutableStateFlow<DriveFile?>(null)
     val infoTarget: StateFlow<DriveFile?> = _infoTarget.asStateFlow()
 
+    val allTags: StateFlow<List<FileTag>> =
+        (tagRepository?.observeAllTags() ?: flowOf(emptyList()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val infoTargetTags: StateFlow<List<FileTag>> = _infoTarget
+        .flatMapLatest { file ->
+            if (file == null) flowOf(emptyList())
+            else tagRepository?.observeTagsForFile(file.id) ?: flowOf(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val infoTargetVersions: StateFlow<List<FileVersion>> = _infoTarget
+        .flatMapLatest { file ->
+            if (file == null) flowOf(emptyList())
+            else fileVersionRepository?.observeVersions(file.id) ?: flowOf(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private val _copying = MutableStateFlow(false)
     val copying: StateFlow<Boolean> = _copying.asStateFlow()
 
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    val storageSources: StateFlow<List<StorageSource>> =
+        (storageSourceRepository?.observeEnabledSources() ?: flowOf(emptyList()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val activeChannelId: StateFlow<Long?> =
+        (channelRepository?.observeActiveChannelId() ?: flowOf(null))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val reclaimableBytes: StateFlow<Long> = fileRepository.observeReclaimableBytes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
+    val nearbyPeers: StateFlow<List<LocalSendPeer>> =
+        (localSendRepository?.state?.map { it.peers } ?: flowOf(emptyList()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _multiSourceState = MutableStateFlow(MultiSourceBrowserState())
+    val multiSourceState: StateFlow<MultiSourceBrowserState> = _multiSourceState.asStateFlow()
+
+    private sealed interface PendingUploadPayload {
+        data class VaultImport(
+            val uris: List<String>,
+            val targetFolderId: String?,
+            val targetChatId: Long?,
+            val deleteAfterUpload: Boolean
+        ) : PendingUploadPayload
+
+        data class CrossSource(
+            val source: StorageSource,
+            val entries: List<StorageEntry>,
+            val destination: StorageSource,
+            val mode: CrossSourceTransferMode
+        ) : PendingUploadPayload
+    }
+
+    private val _uploadReview = MutableStateFlow<UploadReviewUiState?>(null)
+    val uploadReview: StateFlow<UploadReviewUiState?> = _uploadReview.asStateFlow()
+
+    private val _workingCancellable = MutableStateFlow(false)
+    val workingCancellable: StateFlow<Boolean> = _workingCancellable.asStateFlow()
+
+    private var pendingUpload: PendingUploadPayload? = null
+    private var preflightScanJob: Job? = null
+    private var activeBatchJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val repo = storageSourceRepository ?: return@launch
+            val routeSourceId = filesRoute?.sourceId
+            val requestedDeviceCategory = filesRoute?.initialFilter?.let { raw ->
+                DeviceFileCategory.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            }
+            if (routeSourceId != null) {
+                val src = if (routeSourceId == "local:device") {
+                    repo.ensureLocalSource()
+                } else {
+                    repo.getSource(routeSourceId)
+                }
+                if (src != null && src.type != StorageProviderType.TELEGRAM) {
+                    if (src.type == StorageProviderType.LOCAL &&
+                        requestedDeviceCategory != null &&
+                        requestedDeviceCategory != DeviceFileCategory.FOLDERS
+                    ) {
+                        loadLocalCategoryEntries(src, requestedDeviceCategory)
+                    } else {
+                        loadSourceEntries(src, filesRoute.path.orEmpty(), resetHistory = true)
+                    }
+                }
+            } else {
+                val prefs = settingsRepository.preferences.first()
+                if (prefs.storageChatId == null) {
+                    val local = repo.ensureLocalSource()
+                    if (requestedDeviceCategory != null && requestedDeviceCategory != DeviceFileCategory.FOLDERS) {
+                        loadLocalCategoryEntries(local, requestedDeviceCategory)
+                    } else {
+                        loadSourceEntries(local, "", resetHistory = true)
+                    }
+                }
+            }
+        }
+        if (channelRepository != null) {
+            viewModelScope.launch {
+                combine(
+                    channelRepository.observeActiveChannelId(),
+                    storageSources
+                ) { activeId, sources -> activeId to sources }
+                    .collect { (activeId, sources) ->
+                        val currentSource = _multiSourceState.value.activeSource
+                        if (currentSource != null && currentSource.type != StorageProviderType.TELEGRAM) {
+                            return@collect
+                        }
+                        val matching = sources.firstOrNull {
+                            it.type == StorageProviderType.TELEGRAM &&
+                                (activeId == null || it.legacyChatId == activeId)
+                        }
+                        if (matching != null && matching.id != currentSource?.id) {
+                            _multiSourceState.update { it.copy(activeSource = matching) }
+                        }
+                    }
+            }
+        }
+    }
+
+    private fun activeTelegramSource(): StorageSource? {
+        val activeChatId = activeChannelId.value
+        val sources = storageSources.value
+        return sources.firstOrNull {
+            it.type == StorageProviderType.TELEGRAM &&
+                activeChatId != null &&
+                it.legacyChatId == activeChatId
+        } ?: sources.firstOrNull { it.type == StorageProviderType.TELEGRAM }
+    }
+
+    fun selectSource(source: StorageSource) {
+        val showHidden = _multiSourceState.value.showHidden
+        val gridView = _multiSourceState.value.categoryGridView
+        if (source.type == StorageProviderType.TELEGRAM) {
+            clearSelection()
+            _multiSourceState.value = MultiSourceBrowserState(
+                activeSource = source,
+                showHidden = showHidden,
+                categoryGridView = gridView
+            )
+            val targetChatId = source.legacyChatId
+            if (targetChatId != null && channelRepository != null) {
+                viewModelScope.launch {
+                    val result = channelRepository.switchTo(targetChatId)
+                    if (result is AppResult.Failure) {
+                        _messages.tryEmit(result.error.toUiText())
+                    }
+                }
+            }
+            return
+        }
+        viewModelScope.launch {
+            loadSourceEntries(source, "", resetHistory = true, currentLabel = "")
+        }
+    }
+
+    fun selectDeviceCategory(category: DeviceFileCategory) {
+        val current = _multiSourceState.value
+        val source = current.activeSource ?: return
+        if (source.type != StorageProviderType.LOCAL) return
+        viewModelScope.launch {
+            if (category == DeviceFileCategory.FOLDERS) {
+                loadSourceEntries(
+                    source = source,
+                    path = current.currentPath,
+                    resetHistory = false,
+                    customHistory = current.pathHistory,
+                    currentLabel = current.currentLabel
+                )
+            } else {
+                loadLocalCategoryEntries(source, category)
+            }
+        }
+    }
+
+    fun toggleCategoryGridView() {
+        _multiSourceState.update { it.copy(categoryGridView = !it.categoryGridView) }
+    }
+
+    fun navigateSourcePath(path: String, label: String?) {
+        val current = _multiSourceState.value
+        val source = current.activeSource ?: return
+        val resolvedLabel = label?.takeIf(String::isNotBlank)
+            ?: path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+        viewModelScope.launch {
+            val nextHistory = if (path.isBlank()) {
+                emptyList()
+            } else {
+                current.pathHistory + (current.currentPath to current.currentLabel.ifBlank { source.displayName })
+            }
+            loadSourceEntries(
+                source = source,
+                path = path,
+                resetHistory = false,
+                customHistory = nextHistory,
+                currentLabel = if (path.isBlank()) "" else resolvedLabel
+            )
+        }
+    }
+
+    fun navigateSourceUp() {
+        val current = _multiSourceState.value
+        val source = current.activeSource ?: return
+        val history = current.pathHistory
+        val previous = history.lastOrNull()
+        val previousPath = previous?.first.orEmpty()
+        val previousLabel = if (previousPath.isBlank()) "" else previous?.second.orEmpty()
+        val trimmedHistory = if (history.isNotEmpty()) history.dropLast(1) else emptyList()
+        viewModelScope.launch {
+            loadSourceEntries(
+                source = source,
+                path = previousPath,
+                resetHistory = false,
+                customHistory = trimmedHistory,
+                currentLabel = previousLabel
+            )
+        }
+    }
+
+    fun navigateSourceBreadcrumb(index: Int) {
+        val current = _multiSourceState.value
+        val source = current.activeSource ?: return
+        if (index <= 0) {
+            viewModelScope.launch {
+                loadSourceEntries(source, "", resetHistory = true, currentLabel = "")
+            }
+            return
+        }
+        if (index >= current.pathHistory.size) return
+        val target = current.pathHistory[index]
+        val trimmedHistory = current.pathHistory.take(index)
+        viewModelScope.launch {
+            loadSourceEntries(
+                source = source,
+                path = target.first,
+                resetHistory = false,
+                customHistory = trimmedHistory,
+                currentLabel = if (target.first.isBlank()) "" else target.second
+            )
+        }
+    }
+
+    fun toggleSourceShowHidden() {
+        val current = _multiSourceState.value
+        val source = current.activeSource ?: return
+        val nextShowHidden = !current.showHidden
+        _multiSourceState.update { it.copy(showHidden = nextShowHidden) }
+        if (source.type != StorageProviderType.TELEGRAM) {
+            viewModelScope.launch {
+                if (source.type == StorageProviderType.LOCAL && current.deviceCategory != DeviceFileCategory.FOLDERS) {
+                    loadLocalCategoryEntries(
+                        source = source,
+                        category = current.deviceCategory,
+                        includeHiddenOverride = nextShowHidden
+                    )
+                } else {
+                    loadSourceEntries(
+                        source = source,
+                        path = current.currentPath,
+                        resetHistory = false,
+                        customHistory = current.pathHistory,
+                        currentLabel = current.currentLabel,
+                        includeHiddenOverride = nextShowHidden
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleSourceSelection(entry: StorageEntry) {
+        _multiSourceState.update { state ->
+            val next = if (entry.path in state.selectedPaths) {
+                state.selectedPaths - entry.path
+            } else {
+                state.selectedPaths + entry.path
+            }
+            state.copy(selectedPaths = next)
+        }
+    }
+
+    fun toggleSelectAllSourceEntries() {
+        _multiSourceState.update { state ->
+            val allPaths = state.entries.map { it.path }.toSet()
+            val next = if (allPaths.isNotEmpty() && state.selectedPaths.size >= allPaths.size) {
+                emptySet()
+            } else {
+                allPaths
+            }
+            state.copy(selectedPaths = next)
+        }
+    }
+
+    fun clearSourceSelection() {
+        _multiSourceState.update { it.copy(selectedPaths = emptySet()) }
+    }
+
+    fun deleteSelectedSourceEntries() {
+        val current = _multiSourceState.value
+        val repo = storageSourceRepository ?: return
+        val targets = current.entries.filter { it.path in current.selectedPaths }
+        if (targets.isEmpty()) return
+        clearSourceSelection()
+        viewModelScope.launch {
+            var deleted = 0
+            var failed = 0
+            targets.forEach { entry ->
+                when (repo.deleteEntry(entry.sourceId, entry.path)) {
+                    is AppResult.Success -> deleted++
+                    is AppResult.Failure -> failed++
+                }
+            }
+            if (failed == 0) {
+                _messages.tryEmit(UiText.Plain("Deleted $deleted ${if (deleted == 1) "item" else "items"}"))
+            } else {
+                _messages.tryEmit(UiText.Plain("Deleted $deleted, failed $failed"))
+            }
+            refreshSource()
+        }
+    }
+
+    fun refreshSource() {
+        val current = _multiSourceState.value
+        val source = current.activeSource ?: return
+        if (source.type == StorageProviderType.TELEGRAM) {
+            refresh()
+            return
+        }
+        viewModelScope.launch {
+            if (source.type == StorageProviderType.LOCAL && current.deviceCategory != DeviceFileCategory.FOLDERS) {
+                loadLocalCategoryEntries(source, current.deviceCategory)
+            } else {
+                loadSourceEntries(
+                    source = source,
+                    path = current.currentPath,
+                    resetHistory = false,
+                    customHistory = current.pathHistory,
+                    currentLabel = current.currentLabel
+                )
+            }
+        }
+    }
+
+    fun createSourceFolder(name: String) {
+        val current = _multiSourceState.value
+        val source = current.activeSource ?: return
+        val repo = storageSourceRepository ?: return
+        viewModelScope.launch {
+            when (val res = repo.createFolder(source.id, current.currentPath, name)) {
+                is AppResult.Success -> refreshSource()
+                is AppResult.Failure -> _messages.tryEmit(res.error.toUiText())
+            }
+        }
+    }
+
+    fun renameSourceEntry(entry: StorageEntry, newName: String) {
+        val repo = storageSourceRepository ?: return
+        viewModelScope.launch {
+            when (val res = repo.renameEntry(entry.sourceId, entry.path, newName)) {
+                is AppResult.Success -> refreshSource()
+                is AppResult.Failure -> _messages.tryEmit(res.error.toUiText())
+            }
+        }
+    }
+
+    fun deleteSourceEntry(entry: StorageEntry) {
+        val repo = storageSourceRepository ?: return
+        viewModelScope.launch {
+            when (val res = repo.deleteEntry(entry.sourceId, entry.path)) {
+                is AppResult.Success -> refreshSource()
+                is AppResult.Failure -> _messages.tryEmit(res.error.toUiText())
+            }
+        }
+    }
+
+    fun transferEntryToSource(
+        entry: StorageEntry,
+        destination: StorageSource,
+        mode: CrossSourceTransferMode
+    ) {
+        uploadEntriesToSource(listOf(entry), destination, mode)
+    }
+
+    fun requestVaultUploadReview(uris: List<String>, target: String? = folderId) {
+        if (uris.isEmpty()) return
+        preflightScanJob?.cancel()
+        val activeSource = activeTelegramSource()
+        val destName = activeSource?.displayName ?: "Telegram Cloud"
+        pendingUpload = PendingUploadPayload.VaultImport(
+            uris = uris,
+            targetFolderId = target,
+            targetChatId = activeSource?.legacyChatId,
+            deleteAfterUpload = false
+        )
+        _uploadReview.value = UploadReviewUiState(
+            destinationName = destName,
+            actionLabel = "Start Upload",
+            scanning = true,
+            allowDeleteAfterUpload = true,
+            deleteAfterUpload = false
+        )
+        preflightScanJob = viewModelScope.launch {
+            val summary = UploadPreflightScanner.scanLocalReferences(
+                references = uris,
+                destinationName = destName,
+                fileImporter = fileImporter,
+                includeHidden = _multiSourceState.value.showHidden,
+                onProgress = { files, bytes ->
+                    _uploadReview.update { it?.copy(scannedFiles = files, scannedBytes = bytes) }
+                }
+            )
+            _uploadReview.update {
+                it?.copy(
+                    scanning = false,
+                    scannedFiles = summary.totalFiles,
+                    scannedBytes = summary.totalBytes,
+                    summary = summary
+                )
+            }
+        }
+    }
+
+    fun requestCrossSourceUploadReview(
+        entries: List<StorageEntry>,
+        destination: StorageSource,
+        mode: CrossSourceTransferMode = CrossSourceTransferMode.COPY,
+        canChangeDestination: Boolean = false
+    ) {
+        val current = _multiSourceState.value
+        val source = current.activeSource ?: return
+        if (entries.isEmpty()) return
+        preflightScanJob?.cancel()
+        pendingUpload = PendingUploadPayload.CrossSource(source, entries, destination, mode)
+        val allowMoveChoice = source.type == StorageProviderType.LOCAL
+        val moveSelected = mode == CrossSourceTransferMode.MOVE
+        _uploadReview.value = UploadReviewUiState(
+            destinationName = destination.displayName,
+            actionLabel = if (moveSelected) "Move Files" else "Start Upload",
+            scanning = true,
+            canChangeDestination = canChangeDestination,
+            allowDeleteAfterUpload = allowMoveChoice,
+            deleteAfterUpload = moveSelected
+        )
+        preflightScanJob = viewModelScope.launch {
+            val summary = UploadPreflightScanner.scanStorageEntries(
+                source = source,
+                entries = entries,
+                destinationName = destination.displayName,
+                repository = storageSourceRepository,
+                includeHidden = current.showHidden,
+                onProgress = { files, bytes ->
+                    _uploadReview.update { it?.copy(scannedFiles = files, scannedBytes = bytes) }
+                }
+            )
+            _uploadReview.update {
+                it?.copy(
+                    scanning = false,
+                    scannedFiles = summary.totalFiles,
+                    scannedBytes = summary.totalBytes,
+                    summary = summary
+                )
+            }
+        }
+    }
+
+    fun setUploadDeleteAfterUpload(deleteAfterUpload: Boolean) {
+        when (val payload = pendingUpload) {
+            is PendingUploadPayload.VaultImport -> {
+                pendingUpload = payload.copy(deleteAfterUpload = deleteAfterUpload)
+            }
+            is PendingUploadPayload.CrossSource -> {
+                pendingUpload = payload.copy(
+                    mode = if (deleteAfterUpload) CrossSourceTransferMode.MOVE else CrossSourceTransferMode.COPY
+                )
+            }
+            null -> return
+        }
+        _uploadReview.update {
+            it?.copy(
+                deleteAfterUpload = deleteAfterUpload,
+                actionLabel = if (deleteAfterUpload) "Move Files" else "Start Upload"
+            )
+        }
+    }
+
+    fun dismissUploadReview() {
+        preflightJobOrScanCancel()
+        pendingUpload = null
+        _uploadReview.value = null
+    }
+
+    private fun preflightJobOrScanCancel() {
+        preflightScanJob?.cancel()
+        preflightScanJob = null
+    }
+
+    fun confirmPendingUpload() {
+        val payload = pendingUpload ?: return
+        preflightJobOrScanCancel()
+        pendingUpload = null
+        _uploadReview.value = null
+        when (payload) {
+            is PendingUploadPayload.VaultImport -> importAndUpload(
+                uris = payload.uris,
+                target = payload.targetFolderId,
+                targetChatId = payload.targetChatId,
+                deleteAfterUpload = payload.deleteAfterUpload
+            )
+            is PendingUploadPayload.CrossSource -> uploadEntriesToSource(
+                entries = payload.entries,
+                destination = payload.destination,
+                mode = payload.mode
+            )
+        }
+    }
+
+    fun cancelActiveBatchAndCleanup() {
+        activeBatchJob?.cancel()
+        activeBatchJob = null
+        _working.value = null
+        _workingCancellable.value = false
+        _folderConflict.value = null
+        _fileConflict.value = null
+        viewModelScope.launch {
+            val res = transferRepository.cancelAllAndCleanup()
+            val detail = if (res.cancelledTransfers > 0 || res.removedPendingFiles > 0) {
+                "Upload cancelled & cleaned up (${res.cancelledTransfers} stopped)"
+            } else {
+                "Upload cancelled & cleaned up"
+            }
+            _messages.tryEmit(UiText.Plain(detail))
+            refreshSource()
+        }
+    }
+
+    fun uploadEntriesToSource(
+        entries: List<StorageEntry>,
+        destination: StorageSource,
+        mode: CrossSourceTransferMode = CrossSourceTransferMode.COPY
+    ) {
+        val current = _multiSourceState.value
+        val source = current.activeSource ?: return
+        if (entries.isEmpty()) return
+        clearSourceSelection()
+
+        // Fast-path: Local -> Telegram Vault uses the native resumable multi-part FileImporter pipeline,
+        // supporting both individual files and entire folders with deduplication and conflict resolution,
+        // while honouring the chosen target channel and MOVE cleanup mode.
+        if (destination.type == StorageProviderType.TELEGRAM && source.type == StorageProviderType.LOCAL) {
+            val localPaths = entries.mapNotNull { entry ->
+                entry.localPath?.takeIf(String::isNotBlank) ?: entry.path.takeIf(String::isNotBlank)
+            }
+            if (localPaths.isNotEmpty()) {
+                importAndUpload(
+                    uris = localPaths,
+                    target = null,
+                    targetChatId = destination.legacyChatId,
+                    deleteAfterUpload = (mode == CrossSourceTransferMode.MOVE)
+                )
+                return
+            }
+        }
+
+        val coordinator = crossSourceTransferCoordinator ?: return
+        val repo = storageSourceRepository
+        activeBatchJob?.cancel()
+        activeBatchJob = viewModelScope.launch {
+            val verb = if (mode == CrossSourceTransferMode.COPY) "Uploading" else "Moving"
+            val label = if (entries.size == 1) entries.first().name else "${entries.size} items"
+            _workingCancellable.value = true
+            _working.value = UiText.Plain("$verb $label to ${destination.displayName}…")
+            var succeeded = 0
+            var failed = 0
+            var lastError: UiText? = null
+
+            suspend fun transferRecursively(entry: StorageEntry, destParent: String) {
+                currentCoroutineContext().ensureActive()
+                if (entry.isDirectory) {
+                    if (repo == null) {
+                        failed++
+                        return
+                    }
+                    val created = repo.createFolder(destination.id, destParent, entry.name)
+                    val nextParent = when (created) {
+                        is AppResult.Success -> created.value.path
+                        is AppResult.Failure -> {
+                            if (destParent.isBlank()) entry.name else "$destParent/${entry.name}"
+                        }
+                    }
+                    val children = (repo.listEntries(source.id, entry.path, includeHidden = current.showHidden) as? AppResult.Success)
+                        ?.value.orEmpty()
+                    children.forEach { child -> transferRecursively(child, nextParent) }
+                    return
+                }
+                val result = coordinator.copyOrMove(
+                    CrossSourceTransferRequest(
+                        entry = entry,
+                        source = source,
+                        destination = destination,
+                        destinationParentPath = destParent,
+                        mode = mode
+                    )
+                )
+                when (result) {
+                    is AppResult.Success -> succeeded++
+                    is AppResult.Failure -> {
+                        failed++
+                        lastError = result.error.toUiText()
+                    }
+                }
+            }
+
+            try {
+                entries.forEach { entry -> transferRecursively(entry, "") }
+                when {
+                    succeeded > 0 && failed == 0 -> {
+                        val msg = if (succeeded == 1 && entries.size == 1 && !entries.first().isDirectory) {
+                            "${entries.first().name} uploaded to ${destination.displayName}"
+                        } else {
+                            "$succeeded ${if (succeeded == 1) "file" else "files"} uploaded to ${destination.displayName}"
+                        }
+                        _messages.tryEmit(UiText.Plain(msg))
+                        refreshSource()
+                    }
+                    succeeded > 0 -> {
+                        _messages.tryEmit(UiText.Plain("Uploaded $succeeded, failed $failed"))
+                        refreshSource()
+                    }
+                    else -> {
+                        _messages.tryEmit(lastError ?: UiText.Plain("Nothing to upload"))
+                    }
+                }
+            } finally {
+                _working.value = null
+                _workingCancellable.value = false
+            }
+        }
+    }
+
+    fun sendEntryViaLocalSend(entry: StorageEntry, peer: LocalSendPeer) {
+        sendEntriesViaLocalSend(listOf(entry), peer)
+    }
+
+    fun sendEntriesViaLocalSend(entries: List<StorageEntry>, peer: LocalSendPeer) {
+        val localSend = localSendRepository ?: return
+        val files = entries.filter { !it.isDirectory }
+        if (files.isEmpty()) {
+            _messages.tryEmit(UiText.Plain("Select one or more files to send nearby"))
+            return
+        }
+        clearSourceSelection()
+        viewModelScope.launch {
+            val res = localSend.sendStorageEntries(peer, files.first().sourceId, files)
+            when (res) {
+                is AppResult.Success -> {
+                    val label = if (files.size == 1) files.first().name else "${files.size} files"
+                    _messages.tryEmit(UiText.Plain("Sending $label to ${peer.alias}"))
+                }
+                is AppResult.Failure -> _messages.tryEmit(res.error.toUiText())
+            }
+        }
+    }
+
+    suspend fun testSourceConnection(source: StorageSource, secret: String?): AppResult<Unit> {
+        val repo = storageSourceRepository
+            ?: return AppResult.Failure(AppError.UnsupportedOperation("Storage sources unavailable"))
+        return repo.testConnection(source, secret)
+    }
+
+    fun addOrUpdateSource(source: StorageSource, secret: String?) {
+        val repo = storageSourceRepository ?: return
+        viewModelScope.launch {
+            when (val res = repo.addOrUpdateSource(source, secret)) {
+                is AppResult.Success -> {
+                    _messages.tryEmit(UiText.Plain("Connected ${source.displayName}"))
+                }
+                is AppResult.Failure -> _messages.tryEmit(res.error.toUiText())
+            }
+        }
+    }
+
+    private suspend fun loadSourceEntries(
+        source: StorageSource,
+        path: String,
+        resetHistory: Boolean,
+        customHistory: List<Pair<String, String>>? = null,
+        currentLabel: String? = null,
+        includeHiddenOverride: Boolean? = null
+    ) {
+        val repo = storageSourceRepository ?: return
+        val previousState = _multiSourceState.value
+        val showHidden = includeHiddenOverride ?: previousState.showHidden
+        val history = when {
+            customHistory != null -> customHistory
+            resetHistory -> emptyList()
+            else -> previousState.pathHistory
+        }
+        val resolvedLabel = currentLabel ?: if (path.isBlank()) {
+            ""
+        } else {
+            previousState.currentLabel.ifBlank {
+                path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+            }
+        }
+        _multiSourceState.update {
+            it.copy(
+                activeSource = source,
+                currentPath = path,
+                currentLabel = resolvedLabel,
+                pathHistory = history,
+                selectedPaths = emptySet(),
+                showHidden = showHidden,
+                deviceCategory = DeviceFileCategory.FOLDERS,
+                missingCategoryPermission = null,
+                loading = true,
+                error = null
+            )
+        }
+        when (val res = repo.listEntries(source.id, path, includeHidden = showHidden)) {
+            is AppResult.Success -> {
+                _multiSourceState.update {
+                    it.copy(
+                        entries = res.value,
+                        loading = false,
+                        error = null
+                    )
+                }
+                val indexed = res.value
+                viewModelScope.launch {
+                    unifiedSearchRepository?.indexEntries(source.id, indexed)
+                }
+            }
+            is AppResult.Failure -> {
+                _multiSourceState.update {
+                    it.copy(
+                        entries = emptyList(),
+                        loading = false,
+                        error = res.error.toString()
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun loadLocalCategoryEntries(
+        source: StorageSource,
+        category: DeviceFileCategory,
+        includeHiddenOverride: Boolean? = null
+    ) {
+        val repo = storageSourceRepository ?: return
+        val previousState = _multiSourceState.value
+        val showHidden = includeHiddenOverride ?: previousState.showHidden
+        val missingPermission = missingPermissionFor(category)
+        _multiSourceState.update {
+            it.copy(
+                activeSource = source,
+                selectedPaths = emptySet(),
+                showHidden = showHidden,
+                deviceCategory = category,
+                missingCategoryPermission = missingPermission,
+                loading = true,
+                error = null
+            )
+        }
+        when (val res = repo.scanLocalCategory(source.id, category, includeHidden = showHidden)) {
+            is AppResult.Success -> {
+                _multiSourceState.update {
+                    it.copy(
+                        entries = res.value,
+                        missingCategoryPermission = missingPermissionFor(category),
+                        loading = false,
+                        error = null
+                    )
+                }
+                val indexed = res.value
+                viewModelScope.launch {
+                    unifiedSearchRepository?.indexEntries(source.id, indexed)
+                }
+            }
+            is AppResult.Failure -> {
+                _multiSourceState.update {
+                    it.copy(
+                        entries = emptyList(),
+                        missingCategoryPermission = missingPermissionFor(category),
+                        loading = false,
+                        error = res.error.toString()
+                    )
+                }
+            }
+        }
+    }
+
+    private fun missingPermissionFor(category: DeviceFileCategory): AppPermission? {
+        val checker = permissionChecker ?: return null
+        val required = when (category) {
+            DeviceFileCategory.PHOTOS -> AppPermission.MEDIA_IMAGES
+            DeviceFileCategory.VIDEOS -> AppPermission.MEDIA_VIDEO
+            DeviceFileCategory.AUDIO -> AppPermission.MEDIA_AUDIO
+            DeviceFileCategory.PDFS,
+            DeviceFileCategory.DOCUMENTS,
+            DeviceFileCategory.ARCHIVES -> AppPermission.ALL_FILES
+            DeviceFileCategory.FOLDERS -> return null
+        }
+        return required.takeIf { !checker.isGranted(it) && checker.isRequestable(it) }
+    }
 
     fun refresh() {
         if (_refreshing.value) return
@@ -451,6 +1290,32 @@ class FilesViewModel(
         }
     }
 
+    fun deleteSelectedPermanently() {
+        val ids = selection.value.toList()
+        val folderIds = folderSelection.value.toList()
+        val total = ids.size + folderIds.size
+        if (total == 0) return
+        clearSelection()
+        _working.value = UiText.Plain("Deleting $total item(s) from app & Telegram…")
+        viewModelScope.launch {
+            var error: AppError? = null
+            withContext(NonCancellable) {
+                if (ids.isNotEmpty()) {
+                    val res = trashRepository.deleteFilesPermanently(ids)
+                    if (res is AppResult.Failure) error = res.error
+                }
+                folderIds.forEach { folderId ->
+                    val res = trashRepository.deleteFolderPermanently(folderId)
+                    if (res is AppResult.Failure && error == null) error = res.error
+                }
+            }
+            _working.value = null
+            _messages.tryEmit(
+                error?.toUiText() ?: UiText.Plain("Deleted $total item(s) from app & Telegram")
+            )
+        }
+    }
+
     fun uploadSelected() {
         val ids = selection.value.toList()
         clearSelection()
@@ -616,15 +1481,50 @@ class FilesViewModel(
         MutableSharedFlow<DeleteConsentRequest>(extraBufferCapacity = 1)
     val deleteConsentRequests = _deleteConsentRequests.asSharedFlow()
     private var pendingLocalCopyIds: List<String> = emptyList()
+    private var pendingFreeUpAll: Boolean = false
 
     fun deleteLocalCopies() {
+        pendingFreeUpAll = false
         val ids = selection.value.toList()
         clearSelection()
         removeLocalCopies(ids)
     }
 
+    fun freeUpBackedUpSpace() {
+        if (!fileRepository.needsLocalCopyConsent() && spaceCleanupScheduler != null) {
+            pendingFreeUpAll = false
+            spaceCleanupScheduler.freeUpSpace()
+            _messages.tryEmit(UiText.Plain("Freeing backed-up local files from this device…"))
+            return
+        }
+        viewModelScope.launch {
+            when (val result = fileRepository.freeUpSpace()) {
+                is AppResult.Success -> {
+                    val consent = result.value.consentRequest
+                    if (consent != null) {
+                        pendingFreeUpAll = true
+                        _deleteConsentRequests.tryEmit(consent)
+                    } else {
+                        pendingFreeUpAll = false
+                        _messages.tryEmit(
+                            UiText.Resource(
+                                Res.string.files_removed_local_copies,
+                                result.value.deletedCount
+                            )
+                        )
+                    }
+                }
+                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+            }
+        }
+    }
+
     fun retryLocalCopyRemoval() {
-        removeLocalCopies(pendingLocalCopyIds)
+        if (pendingFreeUpAll) {
+            freeUpBackedUpSpace()
+        } else {
+            removeLocalCopies(pendingLocalCopyIds)
+        }
     }
 
     private fun removeLocalCopies(ids: List<String>) {
@@ -675,17 +1575,27 @@ class FilesViewModel(
     private val _folderConflict = MutableStateFlow<FolderConflict?>(null)
     val folderConflict: StateFlow<FolderConflict?> = _folderConflict.asStateFlow()
 
-    fun importAndUpload(uris: List<String>, target: String? = folderId) {
+    fun importAndUpload(
+        uris: List<String>,
+        target: String? = folderId,
+        targetChatId: Long? = null,
+        deleteAfterUpload: Boolean = false
+    ) {
         if (uris.isEmpty()) return
-        importScope.launch {
-            val sources = uris.flatMap { uri -> fileImporter.expand(uri) }
-            val existing = fileRepository.folderNamesIn(target)
+        val resolvedChatId = targetChatId ?: activeChannelId.value
+        activeBatchJob?.cancel()
+        activeBatchJob = importScope.launch {
+            val sources = uris.flatMap { uri ->
+                currentCoroutineContext().ensureActive()
+                fileImporter.expand(uri)
+            }
+            val existing = fileRepository.folderNamesIn(target, resolvedChatId)
             val clashes = sources
                 .mapNotNull { it.relativeFolder.substringBefore('/').takeIf(String::isNotEmpty) }
                 .distinct()
                 .filter { name -> existing.any { it.equals(name, ignoreCase = true) } }
             if (clashes.isEmpty()) {
-                runImport(sources, target)
+                runImport(sources, target, resolvedChatId, deleteAfterUpload)
                 return@launch
             }
             val taken = existing.mapTo(mutableSetOf()) { it.lowercase() }
@@ -695,13 +1605,28 @@ class FilesViewModel(
                     .first { it.lowercase() !in taken }
                     .also { taken += it.lowercase() }
             }
-            _folderConflict.value = FolderConflict(clashes, renamed, sources, target)
+            _folderConflict.value = FolderConflict(
+                names = clashes,
+                renamed = renamed,
+                sources = sources,
+                target = target,
+                targetChatId = resolvedChatId,
+                deleteAfterUpload = deleteAfterUpload
+            )
         }
     }
 
     fun mergeIntoExistingFolders() {
         val conflict = _folderConflict.getAndUpdate { null } ?: return
-        importScope.launch { runImport(conflict.sources, conflict.target) }
+        activeBatchJob?.cancel()
+        activeBatchJob = importScope.launch {
+            runImport(
+                conflict.sources,
+                conflict.target,
+                conflict.targetChatId,
+                conflict.deleteAfterUpload
+            )
+        }
     }
 
     fun keepBothFolders() {
@@ -711,7 +1636,15 @@ class FilesViewModel(
             val replacement = conflict.renamed[top] ?: return@map source
             source.copy(relativeFolder = replacement + source.relativeFolder.removePrefix(top))
         }
-        importScope.launch { runImport(sources, conflict.target) }
+        activeBatchJob?.cancel()
+        activeBatchJob = importScope.launch {
+            runImport(
+                sources,
+                conflict.target,
+                conflict.targetChatId,
+                conflict.deleteAfterUpload
+            )
+        }
     }
 
     fun cancelFolderImport() {
@@ -721,61 +1654,108 @@ class FilesViewModel(
     private val _fileConflict = MutableStateFlow<FileConflict?>(null)
     val fileConflict: StateFlow<FileConflict?> = _fileConflict.asStateFlow()
 
-    private suspend fun runImport(sources: List<ImportSource>, target: String?) {
-        _messages.tryEmit(UiText.Resource(Res.string.files_import_preparing))
+    private suspend fun runImport(
+        sources: List<ImportSource>,
+        target: String?,
+        targetChatId: Long?,
+        deleteAfterUpload: Boolean
+    ) {
+        val showBlocking = sources.size >= 15
+        if (showBlocking) {
+            _workingCancellable.value = true
+            _working.value = UiText.Plain("Preparing ${sources.size} files for upload…")
+        } else {
+            _messages.tryEmit(UiText.Resource(Res.string.files_import_preparing))
+        }
         var imported = 0
         var restored = 0
         var duplicates = 0
         var copied = 0
         var failed = 0
         val clashes = mutableListOf<PendingImport>()
-        for (source in sources) {
-            val destination = fileRepository.resolveImportFolder(
-                source.relativeFolder,
-                target
-            )
-            val file = fileImporter.import(source.reference)
-            if (file == null) {
-                failed++
-                continue
-            }
-            val existing = fileRepository.findDuplicate(file.path)
-            if (existing != null) {
-                if (existing.folderId == destination) {
-                    duplicates++
-                } else if (fileRepository.copyFiles(listOf(existing.id), destination)
-                            is AppResult.Success
-                ) {
-                    copied++
-                } else {
-                    failed++
+        try {
+            for ((index, source) in sources.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                if (showBlocking && index > 0 && index % 50 == 0) {
+                    _working.value = UiText.Plain("Preparing $index / ${sources.size} files…")
                 }
-                fileImporter.discard(file)
-                continue
+                val destination = fileRepository.resolveImportFolder(
+                    source.relativeFolder,
+                    target,
+                    targetChatId
+                )
+                val file = fileImporter.import(source.reference)
+                if (file == null) {
+                    failed++
+                    continue
+                }
+                val existing = fileRepository.findDuplicate(file.path, targetChatId)
+                if (existing != null) {
+                    if (existing.folderId == destination) {
+                        duplicates++
+                        if (deleteAfterUpload && existing.hasRemoteCopy && existing.localPath != null) {
+                            removeLocalCopies(listOf(existing.id))
+                        }
+                    } else if (fileRepository.copyFiles(listOf(existing.id), destination)
+                                is AppResult.Success
+                    ) {
+                        copied++
+                        if (deleteAfterUpload && existing.hasRemoteCopy && existing.localPath != null) {
+                            removeLocalCopies(listOf(existing.id))
+                        }
+                    } else {
+                        failed++
+                    }
+                    fileImporter.discard(file)
+                    continue
+                }
+                val clashing = fileRepository.fileIdsNamed(destination, file.name, targetChatId)
+                if (clashing.isNotEmpty()) {
+                    clashes += PendingImport(
+                        file = file,
+                        destination = destination,
+                        clashingIds = clashing,
+                        targetChatId = targetChatId,
+                        deleteAfterUpload = deleteAfterUpload
+                    )
+                    continue
+                }
+                when (uploadImported(file, destination, targetChatId, deleteAfterUpload)) {
+                    ImportOutcome.IMPORTED -> imported++
+                    ImportOutcome.RESTORED -> restored++
+                    ImportOutcome.FAILED -> failed++
+                }
             }
-            val clashing = fileRepository.fileIdsNamed(destination, file.name)
-            if (clashing.isNotEmpty()) {
-                clashes += PendingImport(file, destination, clashing)
-                continue
+            if (imported + restored + duplicates + copied + failed > 0) {
+                _messages.tryEmit(importSummary(imported, restored, duplicates, copied, failed))
             }
-            when (uploadImported(file, destination)) {
-                ImportOutcome.IMPORTED -> imported++
-                ImportOutcome.RESTORED -> restored++
-                ImportOutcome.FAILED -> failed++
+            if (clashes.isNotEmpty()) _fileConflict.value = FileConflict(clashes)
+        } finally {
+            if (showBlocking) {
+                _working.value = null
+                _workingCancellable.value = false
             }
         }
-        if (imported + restored + duplicates + copied + failed > 0) {
-            _messages.tryEmit(importSummary(imported, restored, duplicates, copied, failed))
-        }
-        if (clashes.isNotEmpty()) _fileConflict.value = FileConflict(clashes)
     }
 
-    private suspend fun uploadImported(file: ImportedFile, destination: String?): ImportOutcome =
-        when (val result = fileRepository.importLocalFile(file.path, destination, file.name)) {
+    private suspend fun uploadImported(
+        file: ImportedFile,
+        destination: String?,
+        targetChatId: Long?,
+        deleteAfterUpload: Boolean
+    ): ImportOutcome =
+        when (val result = fileRepository.importLocalFile(file.path, destination, file.name, targetChatId)) {
             is AppResult.Success -> if (result.value.hasRemoteCopy) {
+                if (deleteAfterUpload && result.value.localPath != null) {
+                    removeLocalCopies(listOf(result.value.id))
+                }
                 ImportOutcome.RESTORED
             } else {
-                transferRepository.enqueueUpload(result.value.id)
+                if (deleteAfterUpload) {
+                    transferRepository.enqueueMoveUpload(result.value.id)
+                } else {
+                    transferRepository.enqueueUpload(result.value.id)
+                }
                 ImportOutcome.IMPORTED
             }
 
@@ -797,7 +1777,9 @@ class FilesViewModel(
                     conflict.pending.flatMap { it.clashingIds }.distinct()
                 )
             }
-            val outcomes = conflict.pending.map { uploadImported(it.file, it.destination) }
+            val outcomes = conflict.pending.map {
+                uploadImported(it.file, it.destination, it.targetChatId, it.deleteAfterUpload)
+            }
             _messages.tryEmit(
                 importSummary(
                     imported = outcomes.count { it == ImportOutcome.IMPORTED },
@@ -905,6 +1887,24 @@ class FilesViewModel(
     fun dismissFolderInfo() = _folderInfoTarget.update { null }
 
     fun dismissInfo() = _infoTarget.update { null }
+
+    fun createAndAttachTag(fileId: String, name: String) {
+        val repo = tagRepository ?: return
+        viewModelScope.launch {
+            val tag = (repo.createTag(name) as? AppResult.Success)?.value ?: return@launch
+            repo.attachTag(fileId, tag.id)
+        }
+    }
+
+    fun detachTag(fileId: String, tagId: String) {
+        val repo = tagRepository ?: return
+        viewModelScope.launch { repo.detachTag(fileId, tagId) }
+    }
+
+    fun deleteVersion(versionId: String) {
+        val repo = fileVersionRepository ?: return
+        viewModelScope.launch { repo.deleteVersion(versionId) }
+    }
 
     private fun updatePrefs(transform: (UserPreferences) -> UserPreferences) {
         viewModelScope.launch { settingsRepository.update(transform) }

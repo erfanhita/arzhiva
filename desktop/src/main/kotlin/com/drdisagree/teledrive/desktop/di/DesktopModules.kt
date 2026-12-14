@@ -56,13 +56,18 @@ import com.drdisagree.teledrive.desktop.data.DesktopLocalDataWiper
 import com.drdisagree.teledrive.desktop.files.DesktopDownloadWriter
 import com.drdisagree.teledrive.desktop.files.DesktopFileImporter
 import com.drdisagree.teledrive.desktop.files.DesktopLocalCopyDeleter
+import com.drdisagree.teledrive.desktop.files.DesktopLocalFileSystemBridge
 import com.drdisagree.teledrive.desktop.files.DesktopPendingShare
 import com.drdisagree.teledrive.desktop.files.DesktopSpaceCleanupScheduler
 import com.drdisagree.teledrive.desktop.files.DesktopStandardFolderPaths
 import com.drdisagree.teledrive.desktop.files.DesktopStoragePaths
 import com.drdisagree.teledrive.desktop.media.DesktopChannelPhotoPreparer
+import com.drdisagree.teledrive.desktop.media.DesktopImageTranscoder
 import com.drdisagree.teledrive.desktop.media.DesktopMediaMetadataExtractor
+import com.drdisagree.teledrive.desktop.media.DesktopPdfRenderer
+import com.drdisagree.teledrive.desktop.media.DesktopSqliteInspector
 import com.drdisagree.teledrive.desktop.media.DesktopThumbnailStore
+import com.drdisagree.teledrive.desktop.media.DesktopVideoThumbnailer
 import com.drdisagree.teledrive.desktop.media.ExternalMediaPlayer
 import com.drdisagree.teledrive.desktop.media.MediaStreamServer
 import com.drdisagree.teledrive.desktop.media.NoopThumbnailMemoryCache
@@ -84,6 +89,11 @@ import com.drdisagree.teledrive.domain.webdav.LocalWebDavController
 import com.drdisagree.teledrive.presentation.di.sharedUiModule
 import com.drdisagree.teledrive.presentation.platform.system.PlatformCapabilities
 import com.drdisagree.teledrive.presentation.platform.system.StandardFolderPaths
+import com.drdisagree.teledrive.presentation.preview.PlatformImageTranscoder
+import com.drdisagree.teledrive.presentation.preview.PlatformPdfRenderer
+import com.drdisagree.teledrive.presentation.preview.PlatformSqliteInspector
+import com.drdisagree.teledrive.presentation.preview.PlatformVideoThumbnailer
+import com.drdisagree.teledrive.providers.local.LocalFileSystemBridge
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import okio.Path.Companion.toOkioPath
@@ -95,6 +105,7 @@ val desktopModule = module {
     includes(sharedModules + sharedUiModule)
 
     singleOf(::DesktopStoragePaths) bind AppStoragePaths::class
+    single<LocalFileSystemBridge> { DesktopLocalFileSystemBridge(get()) }
     single<CredentialCipher> {
         val os = System.getProperty("os.name").orEmpty().lowercase()
         if (os.contains("win")) DpapiCredentialCipher() else LocalKeyCredentialCipher(get())
@@ -126,6 +137,10 @@ val desktopModule = module {
     singleOf(::DesktopLocalCopyDeleter) bind LocalCopyDeleter::class
     singleOf(::DesktopSpaceCleanupScheduler) bind SpaceCleanupScheduler::class
     singleOf(::DesktopMediaMetadataExtractor) bind MediaMetadataExtractor::class
+    singleOf(::DesktopImageTranscoder) bind PlatformImageTranscoder::class
+    singleOf(::DesktopPdfRenderer) bind PlatformPdfRenderer::class
+    singleOf(::DesktopSqliteInspector) bind PlatformSqliteInspector::class
+    singleOf(::DesktopVideoThumbnailer) bind PlatformVideoThumbnailer::class
     singleOf(::DesktopThumbnailStore) bind ThumbnailStore::class
     singleOf(::DesktopChannelPhotoPreparer) bind ChannelPhotoPreparer::class
     singleOf(::NoopThumbnailMemoryCache) bind ThumbnailMemoryCache::class

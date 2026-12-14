@@ -252,9 +252,8 @@ private fun MainScaffold(
         WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND
     )
     val canShowWorkspaceShell =
-        appState.onboardingComplete && !currentDestination.isFullBleedRoute(useRail)
-    val startDestination: Route =
-        if (appState.onboardingComplete) Route.Home else Route.Onboarding
+        !currentDestination.isFullBleedRoute(useRail)
+    val startDestination: Route = Route.Home
 
     LaunchedEffect(Unit) {
         driveMissing.collect {
@@ -268,24 +267,8 @@ private fun MainScaffold(
         }
     }
 
-    LaunchedEffect(appState.onboardingComplete) {
-        if (appState.onboardingComplete) return@LaunchedEffect
-        val graphReady = withTimeoutOrNull(NAV_READY_TIMEOUT_MS.milliseconds) {
-            while (navController.currentBackStackEntry == null) {
-                delay(NAV_READY_POLL_MS.milliseconds)
-            }
-            true
-        } == true
-        if (!graphReady) return@LaunchedEffect
-        if (navController.currentDestination?.hasRoute(Route.Onboarding::class) == true) {
-            return@LaunchedEffect
-        }
-        navController.navigate(Route.Onboarding) { popUpTo(0) { inclusive = true } }
-    }
-
-    LaunchedEffect(notificationDestination, appState.onboardingComplete) {
+    LaunchedEffect(notificationDestination) {
         val target = notificationDestination ?: return@LaunchedEffect
-        if (!appState.onboardingComplete) return@LaunchedEffect
 
         val graphReady = withTimeoutOrNull(NAV_READY_TIMEOUT_MS.milliseconds) {
             while (navController.currentBackStackEntry == null) {
@@ -315,7 +298,8 @@ private fun MainScaffold(
     }
 
     val blurUnderlying = externalModalActive || showPairDialog
-    val clientStarted = appState.authState != TelegramAuthState.Uninitialized &&
+    val clientStarted = appState.isTelegramConfigured &&
+        appState.authState != TelegramAuthState.Uninitialized &&
         appState.authState != TelegramAuthState.Closed
     val onPreviewRoute = currentDestination?.hasRoute(Route.Preview::class) == true
     val onProxyRoute = currentDestination?.hasRoute(Route.Proxy::class) == true

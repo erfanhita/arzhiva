@@ -2,10 +2,13 @@ package com.drdisagree.teledrive.presentation.transfers
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.drdisagree.teledrive.domain.localsend.LocalSendRepository
+import com.drdisagree.teledrive.domain.localsend.LocalSendTransferItem
 import com.drdisagree.teledrive.domain.model.TransferSection
 import com.drdisagree.teledrive.domain.model.TransferTask
 import com.drdisagree.teledrive.domain.repository.FileRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
+import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.common.UiText
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.transfers_preview_unavailable
@@ -14,13 +17,20 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class TransfersViewModel(
     private val transferRepository: TransferRepository,
-    private val fileRepository: FileRepository
+    private val fileRepository: FileRepository,
+    private val localSendRepository: LocalSendRepository? = null
 ) : ViewModel() {
+
+    val localSendTransfers: StateFlow<List<LocalSendTransferItem>> =
+        (localSendRepository?.state?.map { it.transfers } ?: flowOf(emptyList()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _previewRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val previewRequests = _previewRequests.asSharedFlow()
@@ -88,6 +98,10 @@ class TransfersViewModel(
 
     fun cancel(id: String) = launch { transferRepository.cancel(id) }
 
+    fun cancelLocalSendTransfer(sessionId: String) = launch {
+        localSendRepository?.cancelTransfer(sessionId)
+    }
+
     fun retry(id: String) = launch { transferRepository.retry(id) }
 
     fun pauseAll() = launch { transferRepository.pauseAll() }
@@ -95,6 +109,13 @@ class TransfersViewModel(
     fun resumeAll() = launch { transferRepository.resumeAll() }
 
     fun cancelAll() = launch { transferRepository.cancelAll() }
+
+    fun cancelAllAndCleanup() = launch {
+        val res = transferRepository.cancelAllAndCleanup()
+        val freed = if (res.freedScratchBytes > 0L) " · freed ${Formatters.bytes(res.freedScratchBytes)}" else ""
+        val stopped = if (res.cancelledTransfers > 0) "${res.cancelledTransfers} stopped" else "Queue cleared"
+        _messages.tryEmit(UiText.Plain("Cleaned up ($stopped$freed)"))
+    }
 
     fun clearFinished() = launch { transferRepository.clearFinished() }
 

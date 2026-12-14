@@ -42,6 +42,7 @@ import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Deselect
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Download
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.DriveFileRenameOutline
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.DriveFolderUpload
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.CleaningServices
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.EditNote
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.FolderOpen
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.GridView
@@ -90,16 +91,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.drdisagree.teledrive.domain.model.ViewMode
+import com.drdisagree.teledrive.domain.storage.DeviceFileCategory
+import com.drdisagree.teledrive.domain.storage.StorageProviderType
+import com.drdisagree.teledrive.presentation.channels.AddSourceDialog
 import com.drdisagree.teledrive.presentation.common.AppBackHandler
 import com.drdisagree.teledrive.presentation.common.CollectSnackbarMessages
+import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.common.add
 import com.drdisagree.teledrive.presentation.common.isInitialLoad
 import com.drdisagree.teledrive.presentation.common.rememberPosition
 import com.drdisagree.teledrive.presentation.common.resolve
 import com.drdisagree.teledrive.presentation.components.menu.ActionMenu
-import com.drdisagree.teledrive.presentation.components.dialog.BlockingProgressDialog
 import com.drdisagree.teledrive.presentation.components.menu.BottomBarSnackbarHost
+import com.drdisagree.teledrive.presentation.components.dialog.BlockingProgressDialog
 import com.drdisagree.teledrive.presentation.components.dialog.ConfirmDialog
+import com.drdisagree.teledrive.presentation.components.dialog.DeleteChoiceDialog
+import com.drdisagree.teledrive.presentation.components.dialog.UploadReviewDialog
 import com.drdisagree.teledrive.presentation.components.file.FileInfoSheet
 import com.drdisagree.teledrive.presentation.components.file.FolderInfoSheet
 import com.drdisagree.teledrive.presentation.components.menu.MenuAction
@@ -116,6 +123,7 @@ import com.drdisagree.teledrive.presentation.designsystem.ArzhivaGlassDialog
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaGlassIconButton
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaGlassSurface
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaGlassVariant
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaInlineBanner
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaMotion
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaPrimaryButton
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaSecondaryButton
@@ -225,6 +233,9 @@ fun FilesScreen(
     onEditNote: (String, String) -> Unit,
     onBack: (() -> Unit)?,
     onOpenGallery: () -> Unit = {},
+    onOpenLocalFile: (String) -> Unit = {},
+    onOpenNearby: () -> Unit = {},
+    onConnectTelegram: () -> Unit = {},
     viewModel: FilesViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -233,29 +244,38 @@ fun FilesScreen(
     val infoTarget by viewModel.infoTarget.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val allSelected by viewModel.allSelected.collectAsStateWithLifecycle()
+    val storageSources by viewModel.storageSources.collectAsStateWithLifecycle()
+    val activeChannelId by viewModel.activeChannelId.collectAsStateWithLifecycle()
+    val reclaimableBytes by viewModel.reclaimableBytes.collectAsStateWithLifecycle()
+    val nearbyPeers by viewModel.nearbyPeers.collectAsStateWithLifecycle()
+    val multiSourceState by viewModel.multiSourceState.collectAsStateWithLifecycle()
+    val browsingExternalSource = multiSourceState.activeSource != null &&
+        multiSourceState.activeSource?.type != StorageProviderType.TELEGRAM
     val snackbarHostState = remember { SnackbarHostState() }
     val palette = LocalArzhivaPalette.current
     val capabilities = LocalPlatformCapabilities.current
 
     var showCreateFolder by remember { mutableStateOf(false) }
     var confirmDeleteLocal by remember { mutableStateOf(false) }
+    var confirmFreeAllSpace by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showMovePicker by remember { mutableStateOf(false) }
     var showCopyPicker by remember { mutableStateOf(false) }
     var showSelectionOverflow by remember { mutableStateOf(false) }
     var confirmTrash by remember { mutableStateOf(false) }
+    var showAddCloudDialog by remember { mutableStateOf(false) }
 
     val uploadPicker = LocalMultiFilePicker.current
     val onPickUploads: () -> Unit = {
         uploadPicker.pick { references ->
-            if (references.isNotEmpty()) viewModel.importAndUpload(references)
+            if (references.isNotEmpty()) viewModel.requestVaultUploadReview(references)
         }
     }
     val folderUploadPicker = LocalFolderPicker.current
     val onPickUploadFolder: () -> Unit = {
         folderUploadPicker.pick { result ->
-            if (result is PickResult.Picked) viewModel.importAndUpload(listOf(result.path))
+            if (result is PickResult.Picked) viewModel.requestVaultUploadReview(listOf(result.path))
         }
     }
 
@@ -270,9 +290,41 @@ fun FilesScreen(
     }
 
     val working by viewModel.working.collectAsStateWithLifecycle()
-    working?.let { BlockingProgressDialog(message = it.resolve()) }
+    val workingCancellable by viewModel.workingCancellable.collectAsStateWithLifecycle()
+    working?.let {
+        BlockingProgressDialog(
+            message = it.resolve(),
+            cancelLabel = if (workingCancellable) "Cancel & Clean Up" else null,
+            onCancel = if (workingCancellable) viewModel::cancelActiveBatchAndCleanup else null
+        )
+    }
 
-    AppBackHandler(enabled = state.selectionMode) { viewModel.clearSelection() }
+    val uploadReview by viewModel.uploadReview.collectAsStateWithLifecycle()
+    uploadReview?.let { review ->
+        UploadReviewDialog(
+            state = review,
+            onConfirm = viewModel::confirmPendingUpload,
+            onDismiss = viewModel::dismissUploadReview,
+            onDeleteAfterUploadChange = viewModel::setUploadDeleteAfterUpload
+        )
+    }
+
+    AppBackHandler(
+        enabled = state.selectionMode ||
+            (browsingExternalSource && (
+                multiSourceState.selectionMode ||
+                    multiSourceState.deviceCategory != DeviceFileCategory.FOLDERS ||
+                    multiSourceState.currentPath.isNotBlank()
+                ))
+    ) {
+        when {
+            browsingExternalSource && multiSourceState.selectionMode -> viewModel.clearSourceSelection()
+            browsingExternalSource && multiSourceState.deviceCategory != DeviceFileCategory.FOLDERS ->
+                viewModel.selectDeviceCategory(DeviceFileCategory.FOLDERS)
+            browsingExternalSource && multiSourceState.currentPath.isNotBlank() -> viewModel.navigateSourceUp()
+            state.selectionMode -> viewModel.clearSelection()
+        }
+    }
     val clickSelected by viewModel.clickSelection.collectAsStateWithLifecycle()
     val plainClick = capabilities.usesPointerSelection && clickSelected
 
@@ -499,7 +551,7 @@ fun FilesScreen(
     var snackbarHeight by remember { mutableStateOf(0.dp) }
     val fabLift by animateDpAsState(targetValue = snackbarHeight, label = "fabLift")
 
-    FileDropArea(onDropped = { references -> viewModel.importAndUpload(references) }) {
+    FileDropArea(onDropped = { references -> viewModel.requestVaultUploadReview(references) }) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -552,95 +604,135 @@ fun FilesScreen(
                     snackbarHost = {},
                     topBar = {
                         ArzhivaTopBar(
-                            title = if (state.folderId != null) {
-                                state.folderName.resolve()
-                            } else {
-                                stringResource(Res.string.nav_my_data)
-                            },
-                            subtitle = buildString {
-                                append(state.activeFilter.label)
-                                if (state.selectionMode && !plainClick) {
-                                    append(" · ")
-                                    append(stringResource(Res.string.common_selection_count, state.selectionCount))
-                                } else {
-                                    val count = state.folders.size + files.itemCount
-                                    if (count > 0) append(" · $count ${if (count == 1) "item" else "items"}")
+                            title = when {
+                                browsingExternalSource && multiSourceState.deviceCategory != DeviceFileCategory.FOLDERS ->
+                                    multiSourceState.activeSource?.displayName ?: stringResource(Res.string.nav_my_data)
+                                browsingExternalSource -> multiSourceState.currentLabel.ifBlank {
+                                    multiSourceState.activeSource?.displayName ?: stringResource(Res.string.nav_my_data)
                                 }
+                                state.folderId != null -> state.folderName.resolve()
+                                else -> stringResource(Res.string.nav_my_data)
                             },
-                            onBack = onBack,
-                            backContentDescription = stringResource(Res.string.common_back),
-                            actions = {
-                                if (!capabilities.supportsPullToRefresh) {
-                                    Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                                        if (refreshing) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(18.dp),
-                                                strokeWidth = 2.dp,
-                                                color = palette.accentPrimary
-                                            )
-                                        } else {
-                                            ArzhivaGlassIconButton(
-                                                icon = Icons.Rounded.Refresh,
-                                                contentDescription = stringResource(Res.string.common_refresh),
-                                                onClick = viewModel::refresh
-                                            )
-                                        }
+                            subtitle = if (browsingExternalSource) {
+                                val sourceName = multiSourceState.activeSource?.displayName ?: "Files"
+                                when {
+                                    multiSourceState.selectionMode ->
+                                        "${multiSourceState.selectionCount} selected"
+                                    multiSourceState.loading -> sourceName
+                                    else -> {
+                                        val count = multiSourceState.entries.size
+                                        "$sourceName · $count ${if (count == 1) "item" else "items"}"
                                     }
                                 }
-                                ArzhivaGlassIconButton(
-                                    icon = if (state.viewMode == ViewMode.GRID) {
-                                        Icons.AutoMirrored.Filled.ViewList
+                            } else {
+                                buildString {
+                                    append(state.activeFilter.label)
+                                    if (state.selectionMode && !plainClick) {
+                                        append(" · ")
+                                        append(stringResource(Res.string.common_selection_count, state.selectionCount))
                                     } else {
-                                        Icons.Filled.GridView
-                                    },
-                                    contentDescription = "Switch View",
-                                    onClick = viewModel::toggleViewMode
-                                )
-                                ArzhivaGlassIconButton(
-                                    icon = Icons.Filled.Search,
-                                    contentDescription = stringResource(Res.string.files_search),
-                                    onClick = onOpenSearch
-                                )
-                                Box {
-                                    ArzhivaGlassIconButton(
-                                        icon = Icons.AutoMirrored.Filled.Sort,
-                                        contentDescription = stringResource(Res.string.files_sort),
-                                        onClick = { showSortMenu = true }
-                                    )
-                                    SortMenu(
-                                        expanded = showSortMenu,
-                                        current = state.sortField,
-                                        direction = state.sortDirection,
-                                        onDismiss = { showSortMenu = false },
-                                        onSelect = { field, direction ->
-                                            showSortMenu = false
-                                            viewModel.setSort(field, direction)
-                                        }
-                                    )
+                                        val count = state.folders.size + files.itemCount
+                                        if (count > 0) append(" · $count ${if (count == 1) "item" else "items"}")
+                                    }
                                 }
-                                if (isDesktopWide) {
-                                    Box {
+                            },
+                            onBack = when {
+                                browsingExternalSource && multiSourceState.deviceCategory != DeviceFileCategory.FOLDERS -> {
+                                    { viewModel.selectDeviceCategory(DeviceFileCategory.FOLDERS) }
+                                }
+                                browsingExternalSource && multiSourceState.currentPath.isNotBlank() ->
+                                    viewModel::navigateSourceUp
+                                else -> onBack
+                            },
+                            backContentDescription = stringResource(Res.string.common_back),
+                            actions = {
+                                if (browsingExternalSource) {
+                                    ArzhivaGlassIconButton(
+                                        icon = Icons.Filled.Search,
+                                        contentDescription = stringResource(Res.string.files_search),
+                                        onClick = onOpenSearch
+                                    )
+                                    if (isDesktopWide) {
                                         ArzhivaPrimaryButton(
-                                            text = stringResource(Res.string.common_add),
+                                            text = "Add Cloud",
                                             icon = Icons.Filled.Add,
-                                            onClick = { showAddMenu = true },
+                                            onClick = { showAddCloudDialog = true },
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                                         )
-                                        AddActionsDropdown(
-                                            expanded = showAddMenu,
-                                            onDismiss = { showAddMenu = false },
-                                            onUploadFiles = onPickUploads,
-                                            onUploadFolder = onPickUploadFolder,
-                                            onNewFolder = { showCreateFolder = true },
-                                            onNewNote = { onNewNote(state.folderId) }
+                                    }
+                                } else {
+                                    if (!capabilities.supportsPullToRefresh) {
+                                        Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                                            if (refreshing) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = palette.accentPrimary
+                                                )
+                                            } else {
+                                                ArzhivaGlassIconButton(
+                                                    icon = Icons.Rounded.Refresh,
+                                                    contentDescription = stringResource(Res.string.common_refresh),
+                                                    onClick = viewModel::refresh
+                                                )
+                                            }
+                                        }
+                                    }
+                                    ArzhivaGlassIconButton(
+                                        icon = if (state.viewMode == ViewMode.GRID) {
+                                            Icons.AutoMirrored.Filled.ViewList
+                                        } else {
+                                            Icons.Filled.GridView
+                                        },
+                                        contentDescription = "Switch View",
+                                        onClick = viewModel::toggleViewMode
+                                    )
+                                    ArzhivaGlassIconButton(
+                                        icon = Icons.Filled.Search,
+                                        contentDescription = stringResource(Res.string.files_search),
+                                        onClick = onOpenSearch
+                                    )
+                                    Box {
+                                        ArzhivaGlassIconButton(
+                                            icon = Icons.AutoMirrored.Filled.Sort,
+                                            contentDescription = stringResource(Res.string.files_sort),
+                                            onClick = { showSortMenu = true }
                                         )
+                                        SortMenu(
+                                            expanded = showSortMenu,
+                                            current = state.sortField,
+                                            direction = state.sortDirection,
+                                            onDismiss = { showSortMenu = false },
+                                            onSelect = { field, direction ->
+                                                showSortMenu = false
+                                                viewModel.setSort(field, direction)
+                                            }
+                                        )
+                                    }
+                                    if (isDesktopWide) {
+                                        Box {
+                                            ArzhivaPrimaryButton(
+                                                text = stringResource(Res.string.common_add),
+                                                icon = Icons.Filled.Add,
+                                                onClick = { showAddMenu = true },
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                            )
+                                            AddActionsDropdown(
+                                                expanded = showAddMenu,
+                                                onDismiss = { showAddMenu = false },
+                                                onUploadFiles = onPickUploads,
+                                                onUploadFolder = onPickUploadFolder,
+                                                onNewFolder = { showCreateFolder = true },
+                                                onNewNote = { onNewNote(state.folderId) }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         )
                     },
                     floatingActionButton = {
-                        if (!isDesktopWide) {
+                        if (!isDesktopWide && !browsingExternalSource) {
                             AnimatedVisibility(
                                 visible = fabVisible && (!state.selectionMode || plainClick),
                                 enter = scaleIn() + fadeIn(),
@@ -695,10 +787,70 @@ fun FilesScreen(
                                 .weight(1f)
                                 .fillMaxHeight()
                         ) {
+                            if (storageSources.isNotEmpty()) {
+                                val selectedSourceId = multiSourceState.activeSource?.id
+                                    ?: activeChannelId?.let { "tg:$it" }
+                                    ?: storageSources.firstOrNull { it.type == StorageProviderType.TELEGRAM }?.id
+                                SourceSwitcherStrip(
+                                    sources = storageSources,
+                                    selectedSourceId = selectedSourceId,
+                                    onSelectSource = viewModel::selectSource,
+                                    onAddCloud = { showAddCloudDialog = true }
+                                )
+                            }
+
+                            if (browsingExternalSource) {
+                                MultiSourceFilesBrowser(
+                                    browserState = multiSourceState,
+                                    allSources = storageSources,
+                                    nearbyPeers = nearbyPeers,
+                                    bottomPadding = padding.calculateBottomPadding() + LocalBottomBarInset.current,
+                                    onNavigatePath = viewModel::navigateSourcePath,
+                                    onNavigateUp = viewModel::navigateSourceUp,
+                                    onNavigateBreadcrumb = viewModel::navigateSourceBreadcrumb,
+                                    onRefresh = viewModel::refreshSource,
+                                    onOpenFile = { entry ->
+                                        entry.localPath?.let(onOpenLocalFile)
+                                    },
+                                    onCreateFolder = viewModel::createSourceFolder,
+                                    onRenameEntry = viewModel::renameSourceEntry,
+                                    onDeleteEntry = viewModel::deleteSourceEntry,
+                                    onTransferEntry = viewModel::transferEntryToSource,
+                                    onUploadEntries = viewModel::uploadEntriesToSource,
+                                    onRequestUploadReview = viewModel::requestCrossSourceUploadReview,
+                                    onToggleSelect = viewModel::toggleSourceSelection,
+                                    onToggleSelectAll = viewModel::toggleSelectAllSourceEntries,
+                                    onClearSelection = viewModel::clearSourceSelection,
+                                    onDeleteSelected = viewModel::deleteSelectedSourceEntries,
+                                    onToggleShowHidden = viewModel::toggleSourceShowHidden,
+                                    onSelectDeviceCategory = viewModel::selectDeviceCategory,
+                                    onToggleCategoryGridView = viewModel::toggleCategoryGridView,
+                                    onPickSystemFiles = onPickUploads,
+                                    onPickSystemFolder = onPickUploadFolder,
+                                    onSendViaLocalSend = viewModel::sendEntryViaLocalSend,
+                                    onSendMultipleViaLocalSend = viewModel::sendEntriesViaLocalSend,
+                                    onOpenNearby = onOpenNearby,
+                                    onAddCloud = { showAddCloudDialog = true },
+                                    reclaimableLocalBytes = reclaimableBytes,
+                                    onFreeUpBackedUpSpace = { confirmFreeAllSpace = true }
+                                )
+                            } else {
                             MyDataFilterStrip(
                                 selected = state.activeFilter,
                                 onSelect = viewModel::setFilter
                             )
+
+                            if (reclaimableBytes > 0L) {
+                                ArzhivaInlineBanner(
+                                    title = "${Formatters.bytes(reclaimableBytes)} already backed up in Telegram",
+                                    subtitle = "Remove local device copies while keeping cloud backups safe.",
+                                    icon = Icons.Filled.CleaningServices,
+                                    tone = ArzhivaTone.TEAL,
+                                    actionLabel = "Free Space",
+                                    onAction = { confirmFreeAllSpace = true },
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                )
+                            }
 
                             if (state.breadcrumbs.size > 1) {
                                 ArzhivaGlassSurface(
@@ -796,9 +948,10 @@ fun FilesScreen(
                                     }
                                 }
                             }
+                            }
                         }
 
-                        if (inspectorFile != null) {
+                        if (!browsingExternalSource && inspectorFile != null) {
                             ArzhivaFileInspectorPanel(
                                 file = inspectorFile,
                                 onOpenPreview = {
@@ -1053,16 +1206,31 @@ fun FilesScreen(
     }
 
     if (confirmTrash) {
-        ConfirmDialog(
+        DeleteChoiceDialog(
             title = stringResource(Res.string.common_confirm_trash_count_title, state.selectionCount),
-            message = stringResource(Res.string.common_restore_trash_emptied),
-            confirmLabel = stringResource(Res.string.common_move_trash),
-            destructive = true,
-            onConfirm = {
+            onMoveToTrash = {
                 confirmTrash = false
                 viewModel.trashSelected()
             },
+            onDeletePermanently = {
+                confirmTrash = false
+                viewModel.deleteSelectedPermanently()
+            },
             onDismiss = { confirmTrash = false }
+        )
+    }
+
+    if (confirmFreeAllSpace) {
+        ConfirmDialog(
+            title = "Free ${Formatters.bytes(reclaimableBytes)} on this device?",
+            message = "Files verified in your Telegram drive will be removed from device storage only. Cloud copies remain safe.",
+            confirmLabel = "Free Space",
+            destructive = true,
+            onConfirm = {
+                confirmFreeAllSpace = false
+                viewModel.freeUpBackedUpSpace()
+            },
+            onDismiss = { confirmFreeAllSpace = false }
         )
     }
 
@@ -1111,8 +1279,31 @@ fun FilesScreen(
         FolderInfoSheet(folder = folder, onDismiss = viewModel::dismissFolderInfo)
     }
 
+    val infoTargetTags by viewModel.infoTargetTags.collectAsStateWithLifecycle()
+    val infoTargetVersions by viewModel.infoTargetVersions.collectAsStateWithLifecycle()
     infoTarget?.let { file ->
-        FileInfoSheet(file = file, onDismiss = viewModel::dismissInfo)
+        FileInfoSheet(
+            file = file,
+            onDismiss = viewModel::dismissInfo,
+            tags = infoTargetTags,
+            versions = infoTargetVersions,
+            onDeleteVersion = viewModel::deleteVersion
+        )
+    }
+
+    if (showAddCloudDialog) {
+        AddSourceDialog(
+            onConnectTelegram = {
+                showAddCloudDialog = false
+                onConnectTelegram()
+            },
+            onTestConnection = viewModel::testSourceConnection,
+            onSave = { source, secret ->
+                showAddCloudDialog = false
+                viewModel.addOrUpdateSource(source, secret)
+            },
+            onDismiss = { showAddCloudDialog = false }
+        )
     }
 }
 

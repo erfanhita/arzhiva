@@ -18,6 +18,7 @@ import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
 import com.drdisagree.teledrive.domain.repository.LocalDataWiper
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
+import com.drdisagree.teledrive.domain.repository.StorageSourceRepository
 import com.drdisagree.teledrive.domain.repository.SyncRepository
 import com.drdisagree.teledrive.domain.repository.TelegramAuthRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
@@ -51,7 +52,8 @@ class AppViewModel(
     private val updateChecker: UpdateChecker,
     private val damagedUploads: DamagedUploads,
     private val transferRepository: TransferRepository,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val storageSourceRepository: StorageSourceRepository
 ) : ViewModel() {
 
     val damagedUploadNames: StateFlow<List<String>> = damagedUploads.pending
@@ -80,21 +82,31 @@ class AppViewModel(
         retrySignals = connectionRetries
     ).stateIn(viewModelScope, SharingStarted.Eagerly, ConnectionHealth.CONNECTING)
 
+    private val telegramConfigured = MutableStateFlow(false)
+
     val uiState: StateFlow<AppUiState> = combine(
         settingsRepository.preferences,
         appLockManager.locked,
         telegramAuthRepository.authState,
         combine(
             telegramAuthRepository.connectionState,
-            connectionHealth
-        ) { connection, health -> connection to health },
+            connectionHealth,
+            telegramConfigured
+        ) { connection, health, configured -> Triple(connection, health, configured) },
         combine(
             transferRepository.observeActiveCount(),
-            channelRepository.observeChannels()
-        ) { activeTransfers, channels ->
-            activeTransfers to channels.firstOrNull { it.isActive }?.displayName
+            channelRepository.observeChannels(),
+            storageSourceRepository.observeEnabledSources()
+        ) { activeTransfers, channels, sources ->
+            Triple(
+                activeTransfers,
+                channels.firstOrNull { it.isActive }?.displayName,
+                sources
+            )
         }
-    ) { prefs, locked, auth, (connection, health), (activeTransfers, activeDriveName) ->
+    ) { prefs, locked, auth, (connection, health, configured), (activeTransfers, activeDriveName, sources) ->
+        val defaultSourceName = sources.firstOrNull { it.isDefault }?.displayName
+            ?: sources.firstOrNull()?.displayName
         AppUiState(
             loading = false,
             onboardingComplete = prefs.onboardingComplete,
@@ -107,23 +119,38 @@ class AppViewModel(
             connectionState = connection,
             connectionHealth = health,
             activeTransferCount = activeTransfers,
-            activeDriveName = activeDriveName
+            activeDriveName = activeDriveName,
+            isTelegramConfigured = configured || prefs.onboardingComplete ||
+                (auth != TelegramAuthState.Uninitialized && auth != TelegramAuthState.Closed),
+            activeSourceName = activeDriveName ?: defaultSourceName ?: "This Device",
+            sourceCount = sources.size.coerceAtLeast(1)
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AppUiState())
 
     init {
         viewModelScope.launch {
             appLockManager.onAppStarted()
+            storageSourceRepository.ensureLocalSource()
             backupRepository.refreshActiveSession()
-            val started = telegramAuthRepository.startFromStoredCredentials()
-            if (started is AppResult.Failure) _sessionBroken.value = true
+            val prefs = settingsRepository.preferences.first()
+            val hasStored = settingsRepository.hasStoredTelegramCredentials()
+            val shouldAutoStartTelegram = hasStored || (prefs.onboardingComplete && telegramAuthRepository.hasEnvCredentials())
+            telegramConfigured.value = shouldAutoStartTelegram
+            if (shouldAutoStartTelegram) {
+                val started = telegramAuthRepository.startFromStoredCredentials()
+                if (started is AppResult.Failure) _sessionBroken.value = true
+            }
         }
         checkForUpdate()
         telegramAuthRepository.sessionRevoked
-            .onEach { if (uiState.value.onboardingComplete) _sessionRevoked.value = true }
+            .onEach {
+                if (uiState.value.onboardingComplete && telegramConfigured.value) {
+                    _sessionRevoked.value = true
+                }
+            }
             .launchIn(viewModelScope)
         combine(telegramAuthRepository.authState, uiState) { auth, ui ->
-            !ui.loading && ui.onboardingComplete && auth == TelegramAuthState.WaitingForPhoneNumber
+            !ui.loading && ui.onboardingComplete && telegramConfigured.value && auth == TelegramAuthState.WaitingForPhoneNumber
         }
             .filter { it }
             .onEach { _sessionRevoked.value = true }
@@ -248,7 +275,9 @@ class AppViewModel(
                         backupFolders = emptySet()
                     )
                 }
+                storageSourceRepository.ensureLocalSource()
             }
+            telegramConfigured.value = false
             _sessionBroken.value = false
             _sessionRevoked.value = false
         }

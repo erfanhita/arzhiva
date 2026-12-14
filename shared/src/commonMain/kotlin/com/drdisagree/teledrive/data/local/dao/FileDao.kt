@@ -324,6 +324,26 @@ interface FileDao {
     )
     suspend fun deleteCancelledBackupEntries(): Int
 
+    /**
+     * Deletes un-uploaded catalog rows (`messageId IS NULL`) created for manual UPLOAD or BACKUP
+     * transfers that were explicitly cancelled during bulk cleanup. Never deletes files on disk.
+     */
+    @Query(
+        """DELETE FROM files
+           WHERE messageId IS NULL AND trashedAt IS NULL
+             AND id IN (
+                 SELECT fileId FROM transfers
+                  WHERE fileId IS NOT NULL
+                    AND type IN ('UPLOAD', 'BACKUP')
+                    AND state = 'CANCELLED'
+             )
+             AND id NOT IN (
+                 SELECT fileId FROM transfers
+                  WHERE fileId IS NOT NULL AND state != 'CANCELLED'
+             )"""
+    )
+    suspend fun deleteCancelledUploadEntries(): Int
+
     @Query(
         """UPDATE files SET chatId = :chatId, messageId = :messageId,
            remoteFileId = :remoteFileId, remoteUniqueId = :remoteUniqueId,
@@ -513,6 +533,7 @@ interface FileDao {
                   MAX(f.modifiedAt) AS latestAt,
                   (SELECT c.id FROM files c
                      WHERE c.folderId IS f.folderId
+                       AND c.chatId IS :chatId
                        AND c.trashedAt IS NULL
                        AND c.category IN ('IMAGE', 'VIDEO')
                        AND (:showHidden = 1 OR c.isHidden = 0)
@@ -536,6 +557,9 @@ interface FileDao {
     @Query("SELECT name FROM files WHERE folderId IS :folderId AND trashedAt IS NULL")
     suspend fun namesInFolder(folderId: String?): List<String>
 
+    @Query("SELECT name FROM files WHERE folderId IS :folderId AND chatId IS :chatId AND trashedAt IS NULL")
+    suspend fun namesInFolderScoped(folderId: String?, chatId: Long?): List<String>
+
     @Query(
         """SELECT id FROM files
            WHERE folderId IS :folderId AND trashedAt IS NULL AND chatId IS :chatId
@@ -548,6 +572,16 @@ interface FileDao {
            WHERE folderId IS :folderId AND trashedAt IS NULL AND id != :excludeId"""
     )
     suspend fun namesInFolderExcluding(folderId: String?, excludeId: String): List<String>
+
+    @Query(
+        """SELECT name FROM files
+           WHERE folderId IS :folderId AND chatId IS :chatId AND trashedAt IS NULL AND id != :excludeId"""
+    )
+    suspend fun namesInFolderExcludingScoped(
+        folderId: String?,
+        excludeId: String,
+        chatId: Long?
+    ): List<String>
 
     @Query(
         """SELECT * FROM files

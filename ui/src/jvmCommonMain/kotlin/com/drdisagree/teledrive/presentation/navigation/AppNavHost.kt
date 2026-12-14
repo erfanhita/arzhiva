@@ -7,12 +7,14 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import com.drdisagree.teledrive.domain.storage.DeviceFileCategory
 import com.drdisagree.teledrive.presentation.channels.ChannelsScreen
 import com.drdisagree.teledrive.presentation.collection.CollectionScreen
 import com.drdisagree.teledrive.presentation.files.FilesScreen
 import com.drdisagree.teledrive.presentation.home.HomeScreen
 import com.drdisagree.teledrive.presentation.navigation.NavigationTransitions.isPeerSwitch
 import com.drdisagree.teledrive.presentation.navigation.NavigationTransitions.movesForward
+import com.drdisagree.teledrive.presentation.nearby.NearbyScreen
 import com.drdisagree.teledrive.presentation.note.NoteEditorScreen
 import com.drdisagree.teledrive.presentation.onboarding.OnboardingScreen
 import com.drdisagree.teledrive.presentation.platform.system.LocalPlatformScreens
@@ -60,8 +62,21 @@ fun AppNavHost(
             OnboardingScreen(
                 onOpenProxy = { navController.navigateOnce(Route.Proxy) },
                 onFinished = {
-                    navController.navigateOnce(Route.Home) {
-                        popUpTo(Route.Onboarding) { inclusive = true }
+                    if (navController.previousBackStackEntry != null) {
+                        navController.popBackStackOnce()
+                    } else {
+                        navController.navigateOnce(Route.Home) {
+                            popUpTo(Route.Onboarding) { inclusive = true }
+                        }
+                    }
+                },
+                onCancel = {
+                    if (navController.previousBackStackEntry != null) {
+                        navController.popBackStackOnce()
+                    } else {
+                        navController.navigateOnce(Route.Home) {
+                            popUpTo(Route.Onboarding) { inclusive = true }
+                        }
                     }
                 },
                 initialPairingCode = pendingPairingCode,
@@ -97,14 +112,34 @@ fun AppNavHost(
                     },
                     onOpenSearch = { navController.navigateOnce(Route.Search) },
                     onNewNote = { navController.navigateOnce(Route.NoteEditor()) },
-                    onOpenPairDevices = onOpenPairDevices
+                    onOpenPairDevices = onOpenPairDevices,
+                    onOpenSource = { sourceId ->
+                        navController.navigateOnce(Route.Files(sourceId = sourceId))
+                    },
+                    onOpenDeviceCategory = { category ->
+                        navController.navigateOnce(
+                            Route.Files(
+                                sourceId = "local:device",
+                                initialFilter = category.takeIf { it != DeviceFileCategory.FOLDERS }?.name
+                            )
+                        )
+                    },
+                    onOpenNearby = { navController.navigateOnce(Route.Nearby) },
+                    onConnectTelegram = { navController.navigateOnce(Route.Onboarding) }
                 )
+            }
+        }
+        composable<Route.Nearby> {
+            UnderBottomBar {
+                NearbyScreen(onBack = null)
             }
         }
         composable<Route.Files> { entry ->
             UnderBottomBar {
                 val filesRoute = entry.toRoute<Route.Files>()
-                val isRoot = filesRoute.folderId == null
+                val isRoot = filesRoute.folderId == null &&
+                    filesRoute.sourceId == null &&
+                    filesRoute.initialFilter == null
                 FilesScreen(
                     focusFileId = filesRoute.focusFileId,
                     onOpenFolder = { navController.navigateOnce(Route.Files(it)) },
@@ -126,7 +161,14 @@ fun AppNavHost(
                             Route.NoteEditor(fileId = fileId, title = title)
                         )
                     },
-                    onBack = if (isRoot) null else ({ navController.popBackStackOnce() })
+                    onBack = if (isRoot) null else ({ navController.popBackStackOnce() }),
+                    onOpenLocalFile = { localPath ->
+                        navController.navigateOnce(
+                            Route.Preview(fileId = "local:$localPath", localPath = localPath)
+                        )
+                    },
+                    onOpenNearby = { navController.navigateOnce(Route.Nearby) },
+                    onConnectTelegram = { navController.navigateOnce(Route.Onboarding) }
                 )
             }
         }
@@ -215,6 +257,20 @@ fun AppNavHost(
                 },
                 onOpenFolder = { folderId, fileId ->
                     navController.navigateOnce(Route.Files(folderId, fileId))
+                },
+                onOpenUnifiedHit = { hit ->
+                    if (!hit.isDirectory && !hit.localPath.isNullOrBlank()) {
+                        navController.navigateOnce(
+                            Route.Preview(fileId = "local:${hit.localPath}", localPath = hit.localPath)
+                        )
+                    } else {
+                        val targetPath = if (hit.isDirectory) {
+                            hit.relativePath
+                        } else {
+                            hit.relativePath.substringBeforeLast('/', "").ifBlank { hit.relativePath.substringBeforeLast('\\', "") }
+                        }
+                        navController.navigateOnce(Route.Files(sourceId = hit.sourceId, path = targetPath))
+                    }
                 }
             )
         }
@@ -231,7 +287,15 @@ fun AppNavHost(
             NoteEditorScreen(onBack = { navController.popBackStackOnce() })
         }
         composable<Route.Channels> {
-            ChannelsScreen(onBack = { navController.popBackStackOnce() })
+            ChannelsScreen(
+                onBack = { navController.popBackStackOnce() },
+                onOpenSource = { sourceId ->
+                    navController.navigateOnce(Route.Files(sourceId = sourceId))
+                },
+                onConnectTelegram = {
+                    navController.navigateOnce(Route.Onboarding)
+                }
+            )
         }
         composable<Route.Trash> {
             TrashScreen(onBack = { navController.popBackStackOnce() })
@@ -258,7 +322,7 @@ fun AppNavHost(
                 onOpenExclusions = { navController.navigateOnce(Route.Exclusions) },
                 onOpenProxy = { navController.navigateOnce(Route.Proxy) },
                 onLoggedOut = {
-                    navController.navigateOnce(Route.Onboarding) {
+                    navController.navigateOnce(Route.Home) {
                         popUpTo(0) { inclusive = true }
                     }
                 }

@@ -49,7 +49,7 @@ import androidx.paging.compose.itemKey
 import com.drdisagree.teledrive.presentation.common.AppBackHandler
 import com.drdisagree.teledrive.presentation.common.isInitialLoad
 import com.drdisagree.teledrive.presentation.components.collection.CollectionShortcuts
-import com.drdisagree.teledrive.presentation.components.dialog.ConfirmDialog
+import com.drdisagree.teledrive.presentation.components.dialog.DeleteChoiceDialog
 import com.drdisagree.teledrive.presentation.components.file.FileListItem
 import com.drdisagree.teledrive.presentation.components.file.FolderRow
 import com.drdisagree.teledrive.presentation.components.collection.keyboardCollection
@@ -402,14 +402,15 @@ fun CollectionScreen(
     }
 
     if (confirmTrash) {
-        ConfirmDialog(
+        DeleteChoiceDialog(
             title = stringResource(Res.string.common_confirm_trash_count_title, selectionCount),
-            message = stringResource(Res.string.common_restore_trash_emptied),
-            confirmLabel = stringResource(Res.string.common_move_trash),
-            destructive = true,
-            onConfirm = {
+            onMoveToTrash = {
                 confirmTrash = false
                 viewModel.trashSelected()
+            },
+            onDeletePermanently = {
+                confirmTrash = false
+                viewModel.deleteSelectedPermanently()
             },
             onDismiss = { confirmTrash = false }
         )

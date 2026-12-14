@@ -18,8 +18,10 @@ import com.drdisagree.teledrive.core.crypto.StreamCrypto
 import com.drdisagree.teledrive.core.crypto.WrappedKeyRepository
 import com.drdisagree.teledrive.core.dispatchers.DispatcherProvider
 import com.drdisagree.teledrive.core.files.MimeTypes
+import com.drdisagree.teledrive.core.files.RichDocumentExtractor
 import com.drdisagree.teledrive.core.media.ApkIconExtractor
 import com.drdisagree.teledrive.core.media.MediaPart
+import com.drdisagree.teledrive.core.media.RawPreviewExtractor
 import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.core.telegram.TelegramDownloadEvent
 import com.drdisagree.teledrive.domain.model.DriveFile
@@ -32,7 +34,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import net.lingala.zip4j.ZipFile
 import java.io.File
 
 /** Original local files are always plaintext; only remote copies and caches are ever encrypted. */
@@ -45,7 +46,9 @@ class PreviewContentResolver(
     private val fileRepository: FileRepository,
     private val settingsRepository: SettingsRepository,
     private val thumbnailStore: ThumbnailStore,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    private val platformImageTranscoder: PlatformImageTranscoder = NoopPlatformImageTranscoder,
+    private val platformSqliteInspector: PlatformSqliteInspector = NoopPlatformSqliteInspector
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
@@ -112,8 +115,15 @@ class PreviewContentResolver(
         // Only small files are fetched on open, so browsing stays instant and a large transfer
         // never starts unasked.
         val autoFetchable = file.sizeBytes <= AUTO_PREVIEW_LIMIT &&
-                (MimeTypes.isImage(file.mimeType) ||
-                        MimeTypes.isText(file.mimeType) ||
+                (MimeTypes.isImage(file.mimeType, file.name) ||
+                        MimeTypes.isRawImage(file.mimeType, file.name) ||
+                        MimeTypes.isSvg(file.mimeType, file.name) ||
+                        MimeTypes.isText(file.mimeType, file.name) ||
+                        MimeTypes.isSpreadsheet(file.mimeType, file.name) ||
+                        MimeTypes.isRichDocument(file.mimeType, file.name) ||
+                        MimeTypes.isPdf(file.mimeType, file.name) ||
+                        MimeTypes.isArchive(file.mimeType, file.name) ||
+                        MimeTypes.isDatabase(file.mimeType, file.name) ||
                         MimeTypes.isApk(file.mimeType, file.name))
         if (!autoFetchable) {
             emit(PreviewContent.RequiresDownload(file.sizeBytes))
@@ -145,26 +155,84 @@ class PreviewContentResolver(
         }
     }
 
-    private fun fromLocal(file: DriveFile, path: String): PreviewContent = when {
-        MimeTypes.isImage(file.mimeType) -> PreviewContent.Image(File(path))
-        MimeTypes.isVideo(file.mimeType) -> PreviewContent.LocalMedia(path, isAudio = false)
-        MimeTypes.isAudio(file.mimeType) -> PreviewContent.LocalMedia(path, isAudio = true)
-        MimeTypes.isPdf(file.mimeType) -> PreviewContent.Pdf(path)
-        MimeTypes.isText(file.mimeType) -> readText(path)
-        MimeTypes.isArchive(file.mimeType) -> readArchive(file, path)
-        MimeTypes.isApk(file.mimeType, file.name) -> readApk(path)
-        else -> PreviewContent.Unsupported(Res.string.preview_no_preview_for_type)
+    private fun fromLocal(file: DriveFile, path: String): PreviewContent {
+        val mime = MimeTypes.effective(file.mimeType, file.name)
+        val localFile = File(path)
+        return when {
+            file.name.lowercase().endsWith(".ts") && RichDocumentExtractor.looksLikePlainText(localFile) -> readText(path)
+            MimeTypes.isRawImage(mime, file.name) -> readRawImage(path)
+            MimeTypes.isSvg(mime, file.name) -> PreviewContent.Image(localFile)
+            MimeTypes.isRasterExtraImage(mime, file.name) -> readExtraRasterImage(localFile, file.name)
+            MimeTypes.isImage(mime, file.name) -> PreviewContent.Image(localFile)
+            MimeTypes.isVideo(mime, file.name) -> PreviewContent.LocalMedia(path, isAudio = false)
+            MimeTypes.isAudio(mime, file.name) -> PreviewContent.LocalMedia(path, isAudio = true)
+            MimeTypes.isPdf(mime, file.name) -> PreviewContent.Pdf(path)
+            MimeTypes.isSpreadsheet(mime, file.name) -> readSpreadsheet(localFile, file.name)
+            MimeTypes.isRichDocument(mime, file.name) -> readRichDocument(localFile, file.name)
+            MimeTypes.isDatabase(mime, file.name) -> readDatabase(localFile)
+            MimeTypes.isApk(mime, file.name) -> readApkOrArchive(localFile, file.name)
+            MimeTypes.isArchive(mime, file.name) -> readArchive(localFile, file.name)
+            MimeTypes.isText(mime, file.name) -> readText(path)
+            RichDocumentExtractor.looksLikePlainText(localFile) -> readText(path)
+            else -> PreviewContent.Unsupported(Res.string.preview_no_preview_for_type)
+        }
     }
 
-    private fun readApk(path: String): PreviewContent = runCatching {
-        val file = File(path)
-        val iconBytes = ApkIconExtractor.extractIconBytes(file)
-        if (iconBytes != null) {
-            PreviewContent.Image(iconBytes)
+    private fun readRawImage(path: String): PreviewContent = runCatching {
+        val bytes = RawPreviewExtractor.extractPreviewJpeg(File(path))
+        if (bytes != null && bytes.isNotEmpty()) {
+            PreviewContent.Image(bytes)
         } else {
             PreviewContent.Unsupported(Res.string.preview_no_preview_for_type)
         }
     }.getOrElse { PreviewContent.Unsupported(Res.string.preview_no_preview_for_type) }
+
+    private fun readExtraRasterImage(file: File, fileName: String): PreviewContent {
+        val transcoded = runCatching { platformImageTranscoder.toPngBytes(file) }.getOrNull()
+        if (transcoded != null && transcoded.isNotEmpty()) {
+            return PreviewContent.Image(transcoded)
+        }
+        val embedded = RichDocumentExtractor.extractEmbeddedRasterImage(file, fileName)
+        if (embedded != null && embedded.isNotEmpty()) {
+            return PreviewContent.Image(embedded)
+        }
+        // Let Coil/Android attempt native decode for ICO/TIFF where supported by the OS
+        return PreviewContent.Image(file)
+    }
+
+    private fun readSpreadsheet(file: File, fileName: String): PreviewContent {
+        val table = RichDocumentExtractor.extractTable(file, fileName)
+        if (table != null) return PreviewContent.Table(table)
+        return if (RichDocumentExtractor.looksLikePlainText(file)) {
+            readText(file.absolutePath)
+        } else {
+            PreviewContent.Unsupported(Res.string.preview_no_preview_for_type)
+        }
+    }
+
+    private fun readRichDocument(file: File, fileName: String): PreviewContent {
+        val doc = RichDocumentExtractor.extractRichDocument(file, fileName)
+        if (doc != null) return PreviewContent.RichDocument(doc)
+        return if (RichDocumentExtractor.looksLikePlainText(file)) {
+            readText(file.absolutePath)
+        } else {
+            PreviewContent.Unsupported(Res.string.preview_no_preview_for_type)
+        }
+    }
+
+    private fun readDatabase(file: File): PreviewContent {
+        val inspected = runCatching { platformSqliteInspector.inspect(file) }.getOrNull()
+        if (inspected != null) return PreviewContent.RichDocument(inspected)
+        return PreviewContent.Unsupported(Res.string.preview_no_preview_for_type)
+    }
+
+    private fun readApkOrArchive(file: File, fileName: String): PreviewContent {
+        val iconBytes = runCatching { ApkIconExtractor.extractIconBytes(file) }.getOrNull()
+        if (iconBytes != null && iconBytes.isNotEmpty()) {
+            return PreviewContent.Image(iconBytes)
+        }
+        return readArchive(file, fileName)
+    }
 
     private fun readText(path: String): PreviewContent = runCatching {
         val target = File(path)
@@ -182,21 +250,13 @@ class PreviewContentResolver(
         PreviewContent.PlainText(String(bytes, Charsets.UTF_8), truncated)
     }.getOrElse { PreviewContent.Failed(Res.string.preview_read_failed) }
 
-    private fun readArchive(file: DriveFile, path: String): PreviewContent {
-        if (file.mimeType != "application/zip") {
-            return PreviewContent.Unsupported(Res.string.preview_only_zip)
+    private fun readArchive(file: File, fileName: String): PreviewContent {
+        ArchiveInspector.readCompressedTextIfSmall(file, fileName)?.let { (text, truncated) ->
+            return PreviewContent.PlainText(text, truncated)
         }
-        return runCatching {
-            val entries = ZipFile(path).fileHeaders.map { header ->
-                ArchiveEntry(
-                    name = header.fileName,
-                    sizeBytes = header.uncompressedSize,
-                    compressedBytes = header.compressedSize,
-                    isDirectory = header.isDirectory
-                )
-            }
-            PreviewContent.Archive(entries, "ZIP")
-        }.getOrElse { PreviewContent.Failed(Res.string.preview_archive_failed) }
+        val result = ArchiveInspector.readArchive(file, fileName)
+            ?: return PreviewContent.Unsupported(Res.string.preview_only_zip)
+        return PreviewContent.Archive(result.second, result.first)
     }
 
     private suspend fun fetchToCache(

@@ -24,6 +24,20 @@ class AndroidFileImporter(
         return import(reference.toUri())
     }
 
+    override fun inspect(reference: String): Pair<String, Long>? {
+        val direct = runCatching { File(reference) }.getOrNull()?.takeIf { it.isFile }
+        if (direct != null) return direct.name to direct.length()
+        val uri = runCatching { reference.toUri() }.getOrNull() ?: return null
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val file = uri.path?.let(::File)?.takeIf { it.isFile }
+            if (file != null) return file.name to file.length()
+        }
+        readablePath(uri)?.let { file ->
+            return file.name to file.length()
+        }
+        return runCatching { queryMetadata(uri) }.getOrNull()
+    }
+
     private fun import(uri: Uri): ImportedFile? {
         if (uri.scheme == ContentResolver.SCHEME_FILE) {
             val direct = uri.path?.let(::File)?.takeIf { it.isFile }
@@ -73,16 +87,24 @@ class AndroidFileImporter(
     override fun expand(reference: String): List<ImportSource> =
         expandDirectory(reference) ?: listOf(ImportSource(reference, ""))
 
-    override fun isStaged(path: String): Boolean =
-        File(path).parentFile == File(context.filesDir, IMPORT_DIR)
+    override fun isStaged(path: String): Boolean {
+        val parent = File(path).parentFile ?: return false
+        return parent == File(context.filesDir, IMPORT_DIR) ||
+                parent == File(context.cacheDir, CROSS_IMPORT_DIR)
+    }
 
     override fun sweepOrphans(referencedPaths: Set<String>) {
-        val staged = File(context.filesDir, IMPORT_DIR).listFiles() ?: return
-        staged.filter { it.isFile && it.absolutePath !in referencedPaths }
-            .forEach { orphan ->
-                SafeLog.d(TAG, "Dropping an orphaned import of ${orphan.length()} bytes")
-                orphan.delete()
-            }
+        listOf(
+            File(context.filesDir, IMPORT_DIR),
+            File(context.cacheDir, CROSS_IMPORT_DIR)
+        ).forEach { dir ->
+            val staged = dir.listFiles() ?: return@forEach
+            staged.filter { it.isFile && it.absolutePath !in referencedPaths }
+                .forEach { orphan ->
+                    SafeLog.d(TAG, "Dropping an orphaned import of ${orphan.length()} bytes")
+                    orphan.delete()
+                }
+        }
     }
 
     private fun readablePath(uri: Uri): File? {
@@ -104,5 +126,6 @@ class AndroidFileImporter(
     companion object {
         private const val TAG = "FileImporter"
         private const val IMPORT_DIR = "imports"
+        private const val CROSS_IMPORT_DIR = "cross_imports"
     }
 }

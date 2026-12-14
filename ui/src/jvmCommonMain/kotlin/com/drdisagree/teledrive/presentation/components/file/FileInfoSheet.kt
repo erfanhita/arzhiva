@@ -20,12 +20,15 @@ import androidx.compose.ui.unit.dp
 import com.drdisagree.teledrive.core.transfer.FileParts
 import com.drdisagree.teledrive.domain.model.BackupState
 import com.drdisagree.teledrive.domain.model.DriveFile
+import com.drdisagree.teledrive.domain.storage.FileTag
+import com.drdisagree.teledrive.domain.storage.FileVersion
 import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.designsystem.LocalArzhivaPalette
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaBadgeChip
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaGlassSheetSurface
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaGlassSurface
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaGlassVariant
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaSecondaryButton
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaSpacing
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaTone
 import com.drdisagree.teledrive.resources.Res
@@ -56,7 +59,10 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun FileInfoSheet(
     file: DriveFile,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    tags: List<FileTag> = emptyList(),
+    versions: List<FileVersion> = emptyList(),
+    onDeleteVersion: ((String) -> Unit)? = null
 ) {
     val palette = LocalArzhivaPalette.current
     ModalBottomSheet(
@@ -131,6 +137,16 @@ fun FileInfoSheet(
                         file.durationMs?.let {
                             FileDetailRow(stringResource(Res.string.info_duration), Formatters.duration(it))
                         }
+                        file.cameraModel?.takeIf { it.isNotBlank() }?.let { camera ->
+                            FileDetailRow("Camera", camera)
+                        }
+                        if (file.latitude != null && file.longitude != null) {
+                            FileDetailRow(
+                                "Location",
+                                String.format(Locale.US, "%.5f, %.5f", file.latitude, file.longitude),
+                                monospace = true
+                            )
+                        }
                         FileDetailRow(
                             stringResource(Res.string.info_backup),
                             when (file.backupState) {
@@ -169,6 +185,66 @@ fun FileInfoSheet(
                         }
                         file.contentHash?.let {
                             FileDetailRow(stringResource(Res.string.info_sha256), it, monospace = true)
+                        }
+                    }
+                }
+
+                if (tags.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        tags.forEach { tag ->
+                            ArzhivaBadgeChip(
+                                text = "#${tag.name}",
+                                tone = ArzhivaTone.COBALT
+                            )
+                        }
+                    }
+                }
+
+                if (versions.isNotEmpty()) {
+                    ArzhivaGlassSurface(
+                        variant = ArzhivaGlassVariant.ELEVATED,
+                        shape = RoundedCornerShape(ArzhivaSpacing.RadiusCard),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Version History (${versions.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.inkPrimary
+                            )
+                            versions.take(10).forEach { version ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "v${version.versionNumber} · ${version.retentionTag} · ${Formatters.bytes(version.sizeBytes)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.inkPrimary
+                                        )
+                                        Text(
+                                            text = Formatters.dateTime(version.createdAt) +
+                                                (version.sha256?.take(12)?.let { " · $it..." } ?: ""),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.inkSecondary
+                                        )
+                                    }
+                                    onDeleteVersion?.let { del ->
+                                        ArzhivaSecondaryButton(
+                                            text = "Remove",
+                                            tone = ArzhivaTone.DANGER,
+                                            onClick = { del(version.versionId) }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

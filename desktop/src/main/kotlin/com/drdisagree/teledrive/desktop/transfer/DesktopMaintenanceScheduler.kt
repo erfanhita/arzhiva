@@ -5,9 +5,11 @@ import com.drdisagree.teledrive.core.telegram.TelegramAuthState
 import com.drdisagree.teledrive.core.transfer.MaintenanceScheduler
 import com.drdisagree.teledrive.domain.model.BackupTrigger
 import com.drdisagree.teledrive.domain.repository.BackupRepository
+import com.drdisagree.teledrive.domain.repository.CacheRepository
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TelegramAuthRepository
+import com.drdisagree.teledrive.domain.repository.TrashRepository
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -34,11 +36,14 @@ class DesktopMaintenanceScheduler(
     private val settingsRepository: SettingsRepository,
     private val channelRepository: ChannelRepository,
     private val folderWatcher: DesktopFolderWatcher,
-    dispatchers: DispatcherProvider
+    dispatchers: DispatcherProvider,
+    private val cacheRepository: CacheRepository? = null,
+    private val trashRepository: TrashRepository? = null
 ) : MaintenanceScheduler {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val jobs = mutableListOf<Job>()
+    private val maintenanceJobs = mutableListOf<Job>()
 
     override fun scheduleUpdateCheck(enabled: Boolean) {
     }
@@ -54,6 +59,7 @@ class DesktopMaintenanceScheduler(
     ) {
         jobs.forEach { it.cancel() }
         jobs.clear()
+        ensureDesktopHousekeepingStarted()
         if (!backupEnabled) return
 
         val interval = backupIntervalHours.coerceAtLeast(1).hours
@@ -99,9 +105,39 @@ class DesktopMaintenanceScheduler(
         backupRepository.startBackup(trigger)
     }
 
+    private fun ensureDesktopHousekeepingStarted() {
+        if (maintenanceJobs.isNotEmpty()) return
+        maintenanceJobs += scope.launch {
+            delay(STARTUP_CLEANUP_DELAY_SECONDS.seconds)
+            while (isActive) {
+                val maxMb = runCatching { settingsRepository.preferences.first().maxCacheSizeMb }
+                    .getOrDefault(0)
+                if (maxMb > 0) {
+                    runCatching { cacheRepository?.enforceLimit(maxMb.toLong() * 1024L * 1024L) }
+                }
+                delay(CACHE_SWEEP_HOURS.hours)
+            }
+        }
+        maintenanceJobs += scope.launch {
+            delay(STARTUP_TRASH_DELAY_SECONDS.seconds)
+            while (isActive) {
+                val days = runCatching { settingsRepository.preferences.first().trashAutoClearDays }
+                    .getOrDefault(0)
+                if (days > 0) {
+                    runCatching { trashRepository?.clearExpired(days) }
+                }
+                delay(TRASH_SWEEP_HOURS.hours)
+            }
+        }
+    }
+
     private companion object {
         const val SWEEP_INTERVAL_MINUTES = 60
         const val INSTANT_DELAY_SECONDS = 30
         const val AUTH_TIMEOUT_SECONDS = 45
+        const val STARTUP_CLEANUP_DELAY_SECONDS = 20
+        const val STARTUP_TRASH_DELAY_SECONDS = 30
+        const val CACHE_SWEEP_HOURS = 12
+        const val TRASH_SWEEP_HOURS = 24
     }
 }

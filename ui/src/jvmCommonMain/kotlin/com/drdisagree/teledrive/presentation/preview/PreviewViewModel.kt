@@ -8,7 +8,10 @@ import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.files.DeleteConsentRequest
 import com.drdisagree.teledrive.core.media.LocalStreamServer
 import com.drdisagree.teledrive.core.media.MediaSourceFactory
+import com.drdisagree.teledrive.core.files.MimeTypes
+import com.drdisagree.teledrive.domain.model.BackupState
 import com.drdisagree.teledrive.domain.model.DriveFile
+import java.io.File
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.domain.model.FileQuerySpec
 import com.drdisagree.teledrive.domain.model.FileSortField
@@ -35,6 +38,7 @@ import com.drdisagree.teledrive.resources.preview_removed_favorites
 import com.drdisagree.teledrive.resources.preview_unarchived
 import com.drdisagree.teledrive.resources.preview_unhidden
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +57,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PreviewViewModel(
@@ -81,9 +86,15 @@ class PreviewViewModel(
 
     init {
         viewModelScope.launch {
-            val target = fileRepository.getFile(route.fileId)
+            val target = fileRepository.getFile(route.fileId) ?: localFallback(route.localPath)
             if (target == null) {
                 _uiState.update { it.copy(closed = true) }
+                return@launch
+            }
+            if (route.localPath != null && fileRepository.getFile(route.fileId) == null) {
+                _uiState.update {
+                    it.copy(files = listOf(target), initialIndex = 0, ready = true)
+                }
                 return@launch
             }
             val prefs = settingsRepository.preferences.first()
@@ -141,6 +152,49 @@ class PreviewViewModel(
                 )
             }
         }
+    }
+
+    private fun localFallback(localPath: String?): DriveFile? {
+        val path = localPath ?: return null
+        val file = File(path)
+        if (!file.isFile) return null
+        val mime = MimeTypes.fromFileName(file.name)
+        val now = file.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
+        val category = when {
+            MimeTypes.isRawImage(mime, file.name) || MimeTypes.isImage(mime, file.name) -> FileCategory.IMAGE
+            MimeTypes.isVideo(mime, file.name) -> FileCategory.VIDEO
+            MimeTypes.isAudio(mime, file.name) -> FileCategory.AUDIO
+            MimeTypes.isPdf(mime, file.name) || MimeTypes.isRichDocument(mime, file.name) || MimeTypes.isSpreadsheet(mime, file.name) -> FileCategory.DOCUMENT
+            MimeTypes.isArchive(mime, file.name) -> FileCategory.ARCHIVE
+            else -> FileCategory.fromMimeType(mime)
+        }
+        return DriveFile(
+            id = "local:${file.absolutePath}",
+            folderId = null,
+            name = file.name,
+            sizeBytes = file.length(),
+            mimeType = mime,
+            category = category,
+            localPath = file.absolutePath,
+            contentHash = null,
+            chatId = null,
+            messageId = null,
+            remoteFileId = null,
+            remoteUniqueId = null,
+            backupState = BackupState.NONE,
+            isHidden = false,
+            isArchived = false,
+            isFavorite = false,
+            isAvailableOffline = true,
+            isEncrypted = false,
+            width = null,
+            height = null,
+            durationMs = null,
+            trashedAt = null,
+            createdAt = now,
+            modifiedAt = now,
+            addedAt = now
+        )
     }
 
     val backgroundPlayback: StateFlow<Boolean> = settingsRepository.preferences
@@ -327,6 +381,25 @@ class PreviewViewModel(
         viewModelScope.launch {
             trashRepository.moveFilesToTrash(listOf(file.id))
             _messages.tryEmit(UiText.Resource(Res.string.message_moved_to_trash))
+            val remaining = _uiState.value.files.filterNot { it.id == file.id }
+            if (remaining.isEmpty()) {
+                _uiState.update { it.copy(closed = true) }
+            } else {
+                _uiState.update { it.copy(files = remaining) }
+            }
+        }
+    }
+
+    fun deletePermanently(file: DriveFile) {
+        viewModelScope.launch {
+            val result = withContext(NonCancellable) {
+                trashRepository.deleteFilesPermanently(listOf(file.id))
+            }
+            if (result is AppResult.Failure) {
+                _messages.tryEmit(result.error.toUiText())
+                return@launch
+            }
+            _messages.tryEmit(UiText.Plain("Deleted ${file.name} from app & Telegram"))
             val remaining = _uiState.value.files.filterNot { it.id == file.id }
             if (remaining.isEmpty()) {
                 _uiState.update { it.copy(closed = true) }

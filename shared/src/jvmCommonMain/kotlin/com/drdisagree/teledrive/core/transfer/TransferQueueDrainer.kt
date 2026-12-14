@@ -11,6 +11,7 @@ import com.drdisagree.teledrive.domain.model.BackupState
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferType
 import com.drdisagree.teledrive.domain.model.UserPreferences
+import com.drdisagree.teledrive.domain.repository.CacheRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
@@ -35,7 +36,8 @@ class TransferQueueDrainer(
     private val networkMonitor: NetworkMonitor,
     private val powerMonitor: PowerMonitor,
     private val backupResumeScheduler: BackupResumeScheduler,
-    private val damagedUploadNotifier: DamagedUploadNotifier
+    private val damagedUploadNotifier: DamagedUploadNotifier,
+    private val cacheRepository: CacheRepository? = null
 ) {
 
     private data class ActiveTransfer(
@@ -114,6 +116,11 @@ class TransferQueueDrainer(
                 transferDao.requeueRunning()
             }
             return TransferDrainResult.INTERRUPTED
+        }
+        val maxCacheMb = runCatching { settingsRepository.preferences.first().maxCacheSizeMb }
+            .getOrDefault(0)
+        if (maxCacheMb > 0) {
+            runCatching { cacheRepository?.enforceLimit(maxCacheMb.toLong() * 1024L * 1024L) }
         }
         return TransferDrainResult.COMPLETED
     }

@@ -10,12 +10,15 @@ import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.core.telegram.TelegramException
 import com.drdisagree.teledrive.core.telegram.TelegramRetryPolicy
 import com.drdisagree.teledrive.data.local.dao.StorageChannelDao
+import com.drdisagree.teledrive.data.local.dao.StorageSourceDao
 import com.drdisagree.teledrive.data.local.entity.StorageChannelEntity
+import com.drdisagree.teledrive.data.local.entity.StorageSourceEntity
 import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
 import com.drdisagree.teledrive.domain.repository.ExclusionRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.SyncRepository
+import com.drdisagree.teledrive.domain.storage.StorageProviderType
 import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +44,8 @@ class ChannelRepositoryImpl(
     private val channelOwnership: ChannelOwnership,
     private val exclusionRepository: ExclusionRepository,
     private val photoPreparer: ChannelPhotoPreparer,
-    private val storagePaths: AppStoragePaths
+    private val storagePaths: AppStoragePaths,
+    private val storageSourceDao: StorageSourceDao? = null
 ) : ChannelRepository {
 
     override fun observeChannels(): Flow<List<DriveChannel>> = combine(
@@ -86,6 +90,7 @@ class ChannelRepositoryImpl(
                     channelDao.setRemoteFileCount(channel.chatId, channel.documentCount)
                 }
             }
+            upsertStorageSource(channel.chatId, channel.title, now)
             seedDefaultsOnce(channel.chatId)
         }
         coroutineScope {
@@ -194,6 +199,7 @@ class ChannelRepositoryImpl(
                 lastOpenedAt = 0
             )
         )
+        upsertStorageSource(created.chatId, created.title, now)
         seedDefaultsOnce(created.chatId)
         SafeLog.d(TAG, "Registered a new drive channel")
         AppResult.Success(channelDao.byId(created.chatId)!!.toDomain(activeId = null))
@@ -225,6 +231,7 @@ class ChannelRepositoryImpl(
     override suspend fun rename(chatId: Long, label: String): AppResult<Unit> = runTelegram {
         val title = telegramClient.renameStorageChannel(chatId, label)
         channelDao.setTitle(chatId, title)
+        storageSourceDao?.rename(sourceIdFor(chatId), title)
         AppResult.Success(Unit)
     }
 
@@ -330,6 +337,26 @@ class ChannelRepositoryImpl(
         }
     }
 
+    private suspend fun upsertStorageSource(chatId: Long, title: String, now: Long) {
+        val dao = storageSourceDao ?: return
+        val sourceId = sourceIdFor(chatId)
+        val existing = dao.byId(sourceId)
+        dao.upsert(
+            StorageSourceEntity(
+                id = sourceId,
+                type = StorageProviderType.TELEGRAM.name,
+                displayName = title.ifBlank { "Telegram Vault" },
+                legacyChatId = chatId,
+                isEnabled = existing?.isEnabled ?: true,
+                isDefault = existing?.isDefault ?: false,
+                lastIndexedAt = existing?.lastIndexedAt ?: now,
+                createdAt = existing?.createdAt ?: now
+            )
+        )
+    }
+
+    private fun sourceIdFor(chatId: Long): String = "tg:$chatId"
+
     private suspend fun seedDefaultsOnce(chatId: Long) {
         if (channelDao.byId(chatId)?.defaultsSeeded != false) return
         exclusionRepository.ensureDefaults(chatId)
@@ -340,6 +367,7 @@ class ChannelRepositoryImpl(
         channelDao.deleteFiles(chatId)
         channelDao.deleteFolders(chatId)
         channelDao.delete(chatId)
+        storageSourceDao?.delete(sourceIdFor(chatId))
         if (settingsRepository.preferences.first().storageChatId == chatId) {
             val fallback = channelDao.all().firstOrNull()
             settingsRepository.update { it.copy(storageChatId = fallback?.chatId) }

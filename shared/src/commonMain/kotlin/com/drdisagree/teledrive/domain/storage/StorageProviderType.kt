@@ -9,10 +9,35 @@ enum class StorageProviderType(
     val displayName: String,
     val isOperationalInPhase1: Boolean
 ) {
+    LOCAL(
+        id = "local",
+        displayName = "Local Storage",
+        isOperationalInPhase1 = false
+    ),
     TELEGRAM(
         id = "telegram",
         displayName = "Telegram MTProto",
         isOperationalInPhase1 = true
+    ),
+    S3(
+        id = "s3",
+        displayName = "S3 / Compatible Cloud",
+        isOperationalInPhase1 = false
+    ),
+    WEBDAV(
+        id = "webdav",
+        displayName = "WebDAV",
+        isOperationalInPhase1 = false
+    ),
+    SMB(
+        id = "smb",
+        displayName = "SMB / Network Share",
+        isOperationalInPhase1 = false
+    ),
+    SFTP(
+        id = "sftp",
+        displayName = "SFTP / SSH",
+        isOperationalInPhase1 = false
     ),
     GOOGLE_DRIVE(
         id = "google_drive",
@@ -28,20 +53,12 @@ enum class StorageProviderType(
         id = "dropbox",
         displayName = "Dropbox",
         isOperationalInPhase1 = false
-    ),
-    S3(
-        id = "s3",
-        displayName = "Amazon S3 / S3-Compatible",
-        isOperationalInPhase1 = false
-    ),
-    WEBDAV(
-        id = "webdav",
-        displayName = "WebDAV",
-        isOperationalInPhase1 = false
-    ),
-    LOCAL(
-        id = "local",
-        displayName = "Local Storage",
-        isOperationalInPhase1 = false
-    )
+    );
+
+    companion object {
+        fun fromIdOrName(raw: String?): StorageProviderType? =
+            entries.firstOrNull {
+                it.name.equals(raw, ignoreCase = true) || it.id.equals(raw, ignoreCase = true)
+            }
+    }
 }

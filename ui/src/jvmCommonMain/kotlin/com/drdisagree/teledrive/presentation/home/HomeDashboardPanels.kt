@@ -31,6 +31,7 @@ import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.EditNot
 import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.FavoriteBorder
 import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.Folder
 import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.Inventory2
+import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.PhotoLibrary
 import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.Shield
 import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.Storage
 import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.SwapVert
@@ -98,11 +99,13 @@ import com.drdisagree.teledrive.resources.home_backup_at
 import com.drdisagree.teledrive.resources.home_backup_auto_off
 import com.drdisagree.teledrive.resources.home_backup_just_now
 import com.drdisagree.teledrive.resources.home_backup_never
+import com.drdisagree.teledrive.resources.home_device_photos
 import com.drdisagree.teledrive.resources.home_failed_count
 import com.drdisagree.teledrive.resources.home_not_backed_up_count
 import com.drdisagree.teledrive.resources.home_scan_now
 import com.drdisagree.teledrive.resources.home_scanning
 import com.drdisagree.teledrive.resources.home_section_favorites
+import com.drdisagree.teledrive.resources.home_upload_from_device
 import com.drdisagree.teledrive.resources.home_section_recent
 import com.drdisagree.teledrive.resources.home_section_storage
 import com.drdisagree.teledrive.resources.home_session_progress
@@ -131,13 +134,13 @@ internal fun CommandActionBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             ArzhivaPrimaryButton(
-                text = stringResource(Res.string.files_add_files),
+                text = stringResource(Res.string.home_upload_from_device),
                 icon = Icons.Rounded.Upload,
                 onClick = onUploadFiles
             )
             ArzhivaSecondaryButton(
-                text = stringResource(Res.string.files_add_folder),
-                icon = Icons.Outlined.DriveFolderUpload,
+                text = stringResource(Res.string.home_device_photos),
+                icon = Icons.Outlined.PhotoLibrary,
                 onClick = onUploadFolder
             )
             ArzhivaSecondaryButton(
@@ -162,14 +165,14 @@ internal fun CommandActionBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ArzhivaPrimaryButton(
-                    text = stringResource(Res.string.files_add_files),
+                    text = stringResource(Res.string.home_upload_from_device),
                     icon = Icons.Rounded.Upload,
                     onClick = onUploadFiles,
                     modifier = Modifier.weight(1f)
                 )
                 ArzhivaSecondaryButton(
-                    text = stringResource(Res.string.files_add_folder),
-                    icon = Icons.Outlined.DriveFolderUpload,
+                    text = stringResource(Res.string.home_device_photos),
+                    icon = Icons.Outlined.PhotoLibrary,
                     onClick = onUploadFolder,
                     modifier = Modifier.weight(1f)
                 )
@@ -606,15 +609,29 @@ internal fun RecentFilesPanel(
         ArzhivaSectionHeader(
             title = stringResource(Res.string.home_section_recent),
             trailing = {
-                Text(
-                    text = "Open MyData →",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.accentPrimary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onOpenMyData)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(Res.string.files_add_files),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.vaultAmber,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onUploadNow)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                    Text(
+                        text = "Open MyData →",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.accentPrimary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenMyData)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
         )
 

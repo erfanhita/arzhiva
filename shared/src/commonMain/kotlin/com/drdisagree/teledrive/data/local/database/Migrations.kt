@@ -6,6 +6,166 @@ import androidx.sqlite.execSQL
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.domain.model.FileCategory
 
+val MIGRATION_20_21 = object : Migration(20, 21) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE `transfers` ADD COLUMN `deleteAfterUpload` INTEGER NOT NULL DEFAULT 0"
+        )
+    }
+}
+
+val MIGRATION_19_20 = object : Migration(19, 20) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `files` ADD COLUMN `latitude` REAL")
+        connection.execSQL("ALTER TABLE `files` ADD COLUMN `longitude` REAL")
+        connection.execSQL("ALTER TABLE `files` ADD COLUMN `cameraModel` TEXT")
+        connection.execSQL("ALTER TABLE `files` ADD COLUMN `sourceId` TEXT")
+        connection.execSQL(
+            "UPDATE `files` SET `sourceId` = 'tg:' || `chatId` WHERE `chatId` IS NOT NULL"
+        )
+
+        connection.execSQL(
+            """CREATE TABLE IF NOT EXISTS `storage_sources` (
+                `id` TEXT NOT NULL,
+                `type` TEXT NOT NULL,
+                `displayName` TEXT NOT NULL,
+                `rootPath` TEXT,
+                `endpoint` TEXT,
+                `credentialsKey` TEXT,
+                `legacyChatId` INTEGER,
+                `isEnabled` INTEGER NOT NULL,
+                `isDefault` INTEGER NOT NULL,
+                `lastIndexedAt` INTEGER NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )"""
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_storage_sources_type` ON `storage_sources` (`type`)"
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_storage_sources_legacyChatId` ON `storage_sources` (`legacyChatId`)"
+        )
+        connection.execSQL(
+            """INSERT OR IGNORE INTO `storage_sources` (
+                `id`, `type`, `displayName`, `rootPath`, `endpoint`, `credentialsKey`,
+                `legacyChatId`, `isEnabled`, `isDefault`, `lastIndexedAt`, `createdAt`
+            )
+            SELECT 'tg:' || `chatId`, 'TELEGRAM', `title`, NULL, NULL, NULL,
+                   `chatId`, 1, 0, `lastOpenedAt`, `addedAt`
+            FROM `storage_channels`"""
+        )
+
+        connection.execSQL(
+            """CREATE TABLE IF NOT EXISTS `content_objects` (
+                `contentId` TEXT NOT NULL,
+                `sha256` TEXT,
+                `sizeBytes` INTEGER NOT NULL,
+                `mimeType` TEXT NOT NULL,
+                `category` TEXT NOT NULL,
+                `width` INTEGER,
+                `height` INTEGER,
+                `durationMs` INTEGER,
+                `capturedAt` INTEGER,
+                `latitude` REAL,
+                `longitude` REAL,
+                `cameraModel` TEXT,
+                `updatedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`contentId`)
+            )"""
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_content_objects_sha256` ON `content_objects` (`sha256`)"
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_content_objects_category` ON `content_objects` (`category`)"
+        )
+
+        connection.execSQL(
+            """CREATE TABLE IF NOT EXISTS `file_locations` (
+                `locationId` TEXT NOT NULL,
+                `contentId` TEXT NOT NULL,
+                `sourceId` TEXT NOT NULL,
+                `containerId` TEXT NOT NULL,
+                `remoteObjectId` TEXT NOT NULL,
+                `relativePath` TEXT,
+                `displayName` TEXT NOT NULL,
+                `isEncrypted` INTEGER NOT NULL,
+                `partCount` INTEGER NOT NULL,
+                `verifiedAt` INTEGER,
+                `syncStatus` TEXT NOT NULL,
+                `modifiedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`locationId`)
+            )"""
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_file_locations_contentId` ON `file_locations` (`contentId`)"
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_file_locations_sourceId` ON `file_locations` (`sourceId`)"
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_file_locations_sourceId_remoteObjectId` ON `file_locations` (`sourceId`, `remoteObjectId`)"
+        )
+
+        connection.execSQL(
+            """CREATE TABLE IF NOT EXISTS `file_versions` (
+                `versionId` TEXT NOT NULL,
+                `fileId` TEXT NOT NULL,
+                `sourceId` TEXT NOT NULL,
+                `remoteObjectId` TEXT NOT NULL,
+                `versionNumber` INTEGER NOT NULL,
+                `sizeBytes` INTEGER NOT NULL,
+                `sha256` TEXT,
+                `retentionTag` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                PRIMARY KEY(`versionId`)
+            )"""
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_file_versions_fileId` ON `file_versions` (`fileId`)"
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_file_versions_sourceId` ON `file_versions` (`sourceId`)"
+        )
+
+        connection.execSQL(
+            """CREATE TABLE IF NOT EXISTS `tags` (
+                `id` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `colorHex` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )"""
+        )
+        connection.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_name` ON `tags` (`name`)"
+        )
+
+        connection.execSQL(
+            """CREATE TABLE IF NOT EXISTS `file_tags` (
+                `fileId` TEXT NOT NULL,
+                `tagId` TEXT NOT NULL,
+                PRIMARY KEY(`fileId`, `tagId`)
+            )"""
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_file_tags_tagId` ON `file_tags` (`tagId`)"
+        )
+
+        connection.execSQL(
+            """CREATE VIRTUAL TABLE IF NOT EXISTS `unified_search_fts` USING FTS4(
+                `entryId` TEXT NOT NULL,
+                `sourceId` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `relativePath` TEXT NOT NULL,
+                `tagsText` TEXT NOT NULL,
+                `noteText` TEXT NOT NULL
+            )"""
+        )
+    }
+}
+
 val MIGRATION_18_19 = object : Migration(18, 19) {
     override fun migrate(connection: SQLiteConnection) {
         MimeTypes.byExtension.forEach { (extension, mimeType) ->
@@ -333,5 +493,7 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_15_16,
     MIGRATION_16_17,
     MIGRATION_17_18,
-    MIGRATION_18_19
+    MIGRATION_18_19,
+    MIGRATION_19_20,
+    MIGRATION_20_21
 )

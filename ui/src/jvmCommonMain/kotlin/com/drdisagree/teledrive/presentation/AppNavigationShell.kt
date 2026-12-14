@@ -118,12 +118,16 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
 ) {
     val palette = LocalArzhivaPalette.current
     val (statusLabel, statusDotColor) = liveStatusMeta(
-        appState.authState,
-        appState.connectionState,
-        appState.connectionHealth
+        isTelegramConfigured = appState.isTelegramConfigured,
+        sourceCount = appState.sourceCount,
+        authState = appState.authState,
+        connectionState = appState.connectionState,
+        connectionHealth = appState.connectionHealth
     )
-    val canRetryFromStatus = appState.connectionHealth == ConnectionHealth.UNREACHABLE ||
-        appState.connectionHealth == ConnectionHealth.OFFLINE
+    val canRetryFromStatus = appState.isTelegramConfigured && (
+        appState.connectionHealth == ConnectionHealth.UNREACHABLE ||
+            appState.connectionHealth == ConnectionHealth.OFFLINE
+        )
 
     Box(
         modifier = Modifier
@@ -151,7 +155,10 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) { onNavigateRoute(Route.Channels) }
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
                 ) {
                     ArzhivaBrandMark(size = 38.dp)
                     Column(modifier = Modifier.weight(1f)) {
@@ -208,12 +215,12 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "ACTIVE VAULT",
+                                text = "CLOUDS & DRIVES",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = palette.inkTertiary
                             )
                             Text(
-                                text = appState.activeDriveName ?: "Default Vault",
+                                text = appState.activeSourceName ?: appState.activeDriveName ?: "This Device",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = palette.inkPrimary,
                                 maxLines = 1,
@@ -257,6 +264,13 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                         selected = currentDestination?.hasRoute(Route.Search::class) == true,
                         onClick = { onNavigateRoute(Route.Search) }
                     )
+                    SidebarNavItem(
+                        label = "Send Nearby",
+                        icon = Icons.Outlined.Devices,
+                        selectedIcon = Icons.Filled.Devices,
+                        selected = currentDestination?.hasRoute(Route.Nearby::class) == true,
+                        onClick = { onNavigateRoute(Route.Nearby) }
+                    )
 
                     Spacer(Modifier.height(8.dp))
                     SidebarGroupLabel("OPERATIONS")
@@ -279,7 +293,7 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                         }
                     )
                     SidebarNavItem(
-                        label = "Vault Channels",
+                        label = "Clouds & Drives",
                         icon = Icons.Outlined.Storage,
                         selectedIcon = Icons.Filled.Storage,
                         selected = currentDestination?.hasRoute(Route.Channels::class) == true,
@@ -475,11 +489,17 @@ private fun SidebarNavItem(
 
 @Composable
 private fun liveStatusMeta(
+    isTelegramConfigured: Boolean,
+    sourceCount: Int,
     authState: TelegramAuthState,
     connectionState: TelegramConnectionState,
     connectionHealth: ConnectionHealth
 ): Pair<String, Color> {
     val palette = LocalArzhivaPalette.current
+    if (!isTelegramConfigured) {
+        val label = if (sourceCount > 1) "$sourceCount Sources Ready" else "Local Ready"
+        return label to palette.accentPrimary
+    }
     return when {
         authState != TelegramAuthState.Ready -> "Sign In Needed" to palette.vaultAmber
         connectionHealth == ConnectionHealth.UNREACHABLE -> "Connection failed" to palette.statusDanger
@@ -524,15 +544,15 @@ internal fun ArzhivaFloatingTabDock(
             shadowElevation = 20.dp,
             modifier = Modifier
                 .windowInsetsPadding(safeBottomInsets)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .widthIn(max = 460.dp)
+                .padding(horizontal = 10.dp, vertical = 10.dp)
+                .widthIn(max = 500.dp)
                 .fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(horizontal = 4.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 entries.forEachIndexed { index, destination ->
@@ -609,6 +629,7 @@ internal fun ArzhivaFloatingTabDock(
                             Text(
                                 text = stringResource(destination.labelRes),
                                 style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
                                 color = if (selected) palette.inkPrimary else tint,

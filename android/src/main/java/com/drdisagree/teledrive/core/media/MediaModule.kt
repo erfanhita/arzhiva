@@ -1,12 +1,18 @@
 package com.drdisagree.teledrive.core.media
 
+import com.drdisagree.teledrive.presentation.media.LocalThumbnailFetcherFactory
 import com.drdisagree.teledrive.presentation.media.ThumbnailFetcherFactory
+import com.drdisagree.teledrive.presentation.preview.PlatformImageTranscoder
+import com.drdisagree.teledrive.presentation.preview.PlatformPdfRenderer
+import com.drdisagree.teledrive.presentation.preview.PlatformSqliteInspector
 
 import androidx.media3.common.util.UnstableApi
 import coil3.ImageLoader
 import coil3.key.Keyer
 import coil3.request.Options
 import coil3.request.crossfade
+import coil3.svg.SvgDecoder
+import coil3.video.VideoFrameDecoder
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
@@ -18,12 +24,23 @@ val mediaModule = module {
     single {
         ImageLoader.Builder(androidContext())
             .components {
+                add(SvgDecoder.Factory())
+                add(VideoFrameDecoder.Factory())
                 add(ThumbnailFetcherFactory(get<ThumbnailStore>()))
                 add(Keyer<ThumbnailModel> { data, _: Options -> thumbnailCacheKey(data.fileId) })
+                add(
+                    LocalThumbnailFetcherFactory(
+                        imageTranscoder = get<PlatformImageTranscoder>(),
+                        pdfRenderer = get<PlatformPdfRenderer>(),
+                        allowRawVideoDecode = true
+                    )
+                )
+                add(Keyer<LocalEntryThumbnailModel> { data, _: Options -> "local:${data.path}:${data.modifiedAt}" })
             }
             .crossfade(true)
             .build()
     }
+    singleOf(::AndroidSqliteInspector) bind PlatformSqliteInspector::class
     singleOf(::AndroidThumbnailStore) bind ThumbnailStore::class
     singleOf(::AndroidChannelPhotoPreparer) bind ChannelPhotoPreparer::class
     singleOf(::AndroidMediaMetadataExtractor) bind MediaMetadataExtractor::class

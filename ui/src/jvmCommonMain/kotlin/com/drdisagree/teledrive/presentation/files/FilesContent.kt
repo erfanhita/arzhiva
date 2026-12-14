@@ -63,6 +63,8 @@ import com.drdisagree.teledrive.presentation.components.scroll.FastScroller
 import com.drdisagree.teledrive.presentation.components.scroll.FastScrollerGutter
 import com.drdisagree.teledrive.presentation.components.file.FileGridItem
 import com.drdisagree.teledrive.presentation.components.file.FileListItem
+import com.drdisagree.teledrive.presentation.components.menu.ActionMenu
+import com.drdisagree.teledrive.presentation.components.menu.MenuAction
 import com.drdisagree.teledrive.presentation.components.pointer.FocusRingHost
 import com.drdisagree.teledrive.presentation.components.file.FolderGridItem
 import com.drdisagree.teledrive.presentation.components.dialog.FolderPickerDialog
@@ -100,40 +102,34 @@ internal fun AddActionsDropdown(
     onNewFolder: () -> Unit,
     onNewNote: () -> Unit
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            leadingIcon = { Icon(Icons.Filled.Upload, contentDescription = null) },
-            text = { Text(stringResource(Res.string.files_add_files)) },
-            onClick = {
-                onDismiss()
-                onUploadFiles()
-            }
+    ActionMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        actions = listOf(
+            MenuAction(
+                label = stringResource(Res.string.files_add_files),
+                icon = Icons.Filled.Upload,
+                emphasized = true,
+                onClick = onUploadFiles
+            ),
+            MenuAction(
+                label = stringResource(Res.string.files_add_folder),
+                icon = Icons.Filled.DriveFolderUpload,
+                emphasized = true,
+                onClick = onUploadFolder
+            ),
+            MenuAction(
+                label = stringResource(Res.string.files_new_folder),
+                icon = Icons.Filled.CreateNewFolder,
+                onClick = onNewFolder
+            ),
+            MenuAction(
+                label = stringResource(Res.string.note_new),
+                icon = Icons.Filled.EditNote,
+                onClick = onNewNote
+            )
         )
-        DropdownMenuItem(
-            leadingIcon = { Icon(Icons.Filled.DriveFolderUpload, contentDescription = null) },
-            text = { Text(stringResource(Res.string.files_add_folder)) },
-            onClick = {
-                onDismiss()
-                onUploadFolder()
-            }
-        )
-        DropdownMenuItem(
-            leadingIcon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
-            text = { Text(stringResource(Res.string.files_new_folder)) },
-            onClick = {
-                onDismiss()
-                onNewFolder()
-            }
-        )
-        DropdownMenuItem(
-            leadingIcon = { Icon(Icons.Filled.EditNote, contentDescription = null) },
-            text = { Text(stringResource(Res.string.note_new)) },
-            onClick = {
-                onDismiss()
-                onNewNote()
-            }
-        )
-    }
+    )
 }
 
 @Composable

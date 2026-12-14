@@ -23,6 +23,11 @@ val daosModule = module {
     single { get<TeleDriveDatabase>().filePartDao() }
     single { get<TeleDriveDatabase>().proxyDao() }
     single { get<TeleDriveDatabase>().folderTombstoneDao() }
+    single { get<TeleDriveDatabase>().storageSourceDao() }
+    single { get<TeleDriveDatabase>().contentLocationDao() }
+    single { get<TeleDriveDatabase>().fileVersionDao() }
+    single { get<TeleDriveDatabase>().tagDao() }
+    single { get<TeleDriveDatabase>().unifiedSearchFtsDao() }
 }
 
 val useCaseModule = module {

@@ -92,8 +92,12 @@ class TrashRepositoryImpl(
     }
 
     override suspend fun moveFolderToTrash(id: String): AppResult<Unit> {
-        val descendants = collectDescendantFolderIds(id)
-        val chatId = activeChannel.id()
+        val chatId = folderDao.byId(id)?.chatId ?: activeChannel.id()
+        return moveFolderToTrashInChat(id, chatId)
+    }
+
+    private suspend fun moveFolderToTrashInChat(id: String, chatId: Long?): AppResult<Unit> {
+        val descendants = collectDescendantFolderIds(id, chatId)
         val fileIds = descendants.flatMap { fileDao.filesInFolder(it, chatId) }.map { it.id }
         val trashedAt = System.currentTimeMillis()
         fileIds.chunked(SQL_BATCH).forEach { fileDao.moveToTrash(it, trashedAt) }
@@ -234,8 +238,12 @@ class TrashRepositoryImpl(
     }
 
     override suspend fun deleteFolderPermanently(id: String): AppResult<Unit> {
-        val folderIds = collectTrashedDescendantFolderIds(id)
-        val chatId = activeChannel.id()
+        val folder = folderDao.byId(id) ?: return AppResult.Success(Unit)
+        val chatId = folder.chatId ?: activeChannel.id()
+        if (folder.trashedAt == null) {
+            moveFolderToTrashInChat(id, chatId)
+        }
+        val folderIds = collectTrashedDescendantFolderIds(id, chatId)
         val fileIds = trashedFileIdsIn(folderIds, chatId)
         val result = deleteFilesPermanently(fileIds)
         if (result is AppResult.Failure) return result
@@ -255,8 +263,12 @@ class TrashRepositoryImpl(
 
     /** Only staging copies the app made are removed; the user's own files are never touched. */
     private fun deleteStagedCopy(file: File) {
-        val staging = File(storagePaths.filesDir, IMPORT_DIR)
-        if (!file.absolutePath.startsWith(staging.absolutePath + File.separator)) return
+        val importRoot = File(storagePaths.filesDir, IMPORT_DIR)
+        val crossImportRoot = File(storagePaths.cacheDir, CROSS_IMPORT_DIR)
+        val path = file.absolutePath
+        val isStaged = path.startsWith(importRoot.absolutePath + File.separator) ||
+                path.startsWith(crossImportRoot.absolutePath + File.separator)
+        if (!isStaged) return
         secureFileDeleter.delete(file)
     }
 
@@ -307,14 +319,17 @@ class TrashRepositoryImpl(
         }
     }
 
-    private suspend fun collectTrashedDescendantFolderIds(rootId: String): List<String> {
+    private suspend fun collectTrashedDescendantFolderIds(
+        rootId: String,
+        chatId: Long? = null
+    ): List<String> {
+        val owner = chatId ?: activeChannel.id()
         val result = mutableListOf(rootId)
         var frontier = listOf(rootId)
         var guard = 0
-        val chatId = activeChannel.id()
         while (frontier.isNotEmpty() && guard++ < MAX_FOLDER_DEPTH) {
             frontier = frontier.chunked(SQL_BATCH)
-                .flatMap { folderDao.trashedChildrenOf(it, chatId) }
+                .flatMap { folderDao.trashedChildrenOf(it, owner) }
                 .map { it.id }
             result.addAll(frontier)
         }
@@ -324,13 +339,17 @@ class TrashRepositoryImpl(
     private suspend fun trashedFileIdsIn(folderIds: List<String>, chatId: Long?): List<String> =
         folderIds.chunked(SQL_BATCH).flatMap { fileDao.trashedInFolders(it, chatId) }.map { it.id }
 
-    private suspend fun collectDescendantFolderIds(rootId: String): List<String> {
+    private suspend fun collectDescendantFolderIds(
+        rootId: String,
+        chatId: Long? = null
+    ): List<String> {
+        val owner = chatId ?: activeChannel.id()
         val result = mutableListOf(rootId)
         var frontier = listOf(rootId)
         var guard = 0
         while (frontier.isNotEmpty() && guard++ < MAX_FOLDER_DEPTH) {
             frontier = frontier.flatMap { parent ->
-                folderDao.childrenOf(parent, activeChannel.id()).map { it.id }
+                folderDao.childrenOf(parent, owner).map { it.id }
             }
             result.addAll(frontier)
         }
@@ -341,6 +360,7 @@ class TrashRepositoryImpl(
         private const val TAG = "TrashRepository"
         private const val REMOTE_DELETE_BATCH = 100
         private const val IMPORT_DIR = "imports"
+        private const val CROSS_IMPORT_DIR = "cross_imports"
         private const val SQL_BATCH = 500
         private const val MILLIS_PER_DAY = 24L * 60 * 60 * 1000
         private const val MAX_FOLDER_DEPTH = 64

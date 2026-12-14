@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.drdisagree.teledrive.presentation.designsystem.icons.ArzhivaIcons as Icons
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.CleaningServices
 import com.drdisagree.teledrive.presentation.designsystem.icons.filled.MoreVert
 import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.SwapVert
 import com.drdisagree.teledrive.presentation.designsystem.icons.rounded.Cancel
@@ -57,6 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.core.transfer.TransferTelemetry
+import com.drdisagree.teledrive.domain.localsend.LocalSendTransferItem
+import com.drdisagree.teledrive.domain.localsend.LocalSendTransferStatus
 import com.drdisagree.teledrive.domain.model.TransferStage
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferTask
@@ -64,10 +67,11 @@ import com.drdisagree.teledrive.domain.model.TransferType
 import com.drdisagree.teledrive.presentation.common.CollectSnackbarMessages
 import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.common.add
+import com.drdisagree.teledrive.presentation.components.menu.ActionMenu
 import com.drdisagree.teledrive.presentation.components.menu.BottomBarSnackbarHost
 import com.drdisagree.teledrive.presentation.components.collection.CollectionShortcuts
 import com.drdisagree.teledrive.presentation.components.dialog.ConfirmDialog
-import com.drdisagree.teledrive.presentation.components.pointer.FocusRingHost
+import com.drdisagree.teledrive.presentation.components.menu.MenuAction
 import com.drdisagree.teledrive.presentation.components.collection.keyboardCollection
 import com.drdisagree.teledrive.presentation.components.collection.keyboardCollectionItem
 import com.drdisagree.teledrive.presentation.components.collection.rememberKeyboardCollection
@@ -131,6 +135,7 @@ fun TransfersScreen(
     viewModel: TransfersViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val localSendTransfers by viewModel.localSendTransfers.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var confirmClearFinished by remember { mutableStateOf(false) }
     var confirmCancelAll by remember { mutableStateOf(false) }
@@ -158,13 +163,13 @@ fun TransfersScreen(
 
     if (confirmCancelAll) {
         ConfirmDialog(
-            title = stringResource(Res.string.transfers_cancel_transfers),
-            message = stringResource(Res.string.transfers_queued_running_paused_failed),
-            confirmLabel = stringResource(Res.string.transfers_cancel),
+            title = "Cancel All & Clean Up?",
+            message = "Stops all active, paused, and failed transfers and cleans temporary upload data. Your original files are never deleted.",
+            confirmLabel = "Cancel & Clean Up",
             destructive = true,
             onConfirm = {
                 confirmCancelAll = false
-                viewModel.cancelAll()
+                viewModel.cancelAllAndCleanup()
             },
             onDismiss = { confirmCancelAll = false }
         )
@@ -214,44 +219,56 @@ fun TransfersScreen(
                             tone = ArzhivaTone.TEAL
                         )
                     }
+                    val hasUnfinished = state.active.isNotEmpty() ||
+                        state.paused.isNotEmpty() ||
+                        state.failed.isNotEmpty()
+                    if (hasUnfinished) {
+                        ArzhivaGlassIconButton(
+                            icon = Icons.Rounded.Cancel,
+                            contentDescription = "Cancel All & Clean Up",
+                            tone = ArzhivaTone.DANGER,
+                            onClick = { confirmCancelAll = true }
+                        )
+                    }
                     Box {
                         ArzhivaGlassIconButton(
                             icon = Icons.Filled.MoreVert,
                             contentDescription = stringResource(Res.string.common_actions),
                             onClick = { showMenu = true }
                         )
-                        DropdownMenu(
+                        ActionMenu(
                             expanded = showMenu,
-                            onDismissRequest = { showMenu = false }
-                        ) {
-                            FocusRingHost {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(Res.string.transfers_cancel)) },
-                                    enabled = state.active.isNotEmpty() ||
-                                        state.paused.isNotEmpty() ||
-                                        state.failed.isNotEmpty(),
-                                    onClick = {
-                                        showMenu = false
-                                        confirmCancelAll = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(Res.string.transfers_clear_finished)) },
-                                    enabled = state.completed.isNotEmpty(),
-                                    onClick = {
-                                        showMenu = false
-                                        confirmClearFinished = true
-                                    }
-                                )
+                            onDismissRequest = { showMenu = false },
+                            actions = buildList {
+                                if (hasUnfinished) {
+                                    add(
+                                        MenuAction(
+                                            label = "Cancel All & Clean Up",
+                                            icon = Icons.Rounded.Cancel,
+                                            destructive = true,
+                                            onClick = { confirmCancelAll = true }
+                                        )
+                                    )
+                                }
+                                if (state.completed.isNotEmpty()) {
+                                    add(
+                                        MenuAction(
+                                            label = stringResource(Res.string.transfers_clear_finished),
+                                            icon = Icons.Filled.CleaningServices,
+                                            onClick = { confirmClearFinished = true }
+                                        )
+                                    )
+                                }
                             }
-                        }
+                        )
                     }
                 }
             )
         }
     ) { padding ->
         val isEmpty = state.active.isEmpty() && state.paused.isEmpty() &&
-            state.failed.isEmpty() && state.completed.isEmpty()
+            state.failed.isEmpty() && state.completed.isEmpty() &&
+            localSendTransfers.isEmpty()
 
         if (state.loading) {
             Box(
@@ -350,6 +367,18 @@ fun TransfersScreen(
                             subtitle = if (state.failedTotal > 0) "Needs retry" else "Verified",
                             tone = if (state.failedTotal > 0) ArzhivaTone.DANGER else ArzhivaTone.TEAL,
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (localSendTransfers.isNotEmpty()) {
+                    item(key = "localsend-header") {
+                        ArzhivaSectionHeader(title = "NEARBY WI-FI TRANSFERS (LOCALSEND)")
+                    }
+                    items(localSendTransfers, key = { "ls:${it.sessionId}" }) { item ->
+                        LocalSendTransferCard(
+                            item = item,
+                            onCancel = { viewModel.cancelLocalSendTransfer(item.sessionId) }
                         )
                     }
                 }
@@ -635,6 +664,86 @@ private fun TransferRowCard(
                         maxLines = 1
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalSendTransferCard(
+    item: LocalSendTransferItem,
+    onCancel: () -> Unit
+) {
+    val palette = LocalArzhivaPalette.current
+    val progress = if (item.totalBytes > 0L) {
+        (item.transferredBytes.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val tone = when (item.status) {
+        LocalSendTransferStatus.COMPLETED -> ArzhivaTone.SUCCESS
+        LocalSendTransferStatus.FAILED, LocalSendTransferStatus.DECLINED, LocalSendTransferStatus.CANCELLED -> ArzhivaTone.DANGER
+        LocalSendTransferStatus.TRANSFERRING -> ArzhivaTone.TEAL
+        else -> ArzhivaTone.COBALT
+    }
+    ArzhivaGlassSurface(
+        variant = ArzhivaGlassVariant.SOLID,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.fileNames.joinToString(", ").ifBlank { "LocalSend Batch" },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${if (item.isIncoming) "From" else "To"} ${item.peerAlias} · ${Formatters.bytes(item.transferredBytes)} / ${Formatters.bytes(item.totalBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                ArzhivaBadgeChip(
+                    text = item.status.name,
+                    tone = tone,
+                    forceLtrText = true
+                )
+                if (item.status == LocalSendTransferStatus.TRANSFERRING ||
+                    item.status == LocalSendTransferStatus.PREPARING ||
+                    item.status == LocalSendTransferStatus.AWAITING_APPROVAL
+                ) {
+                    Spacer(Modifier.width(6.dp))
+                    ArzhivaGlassIconButton(
+                        icon = Icons.Rounded.Cancel,
+                        contentDescription = stringResource(Res.string.common_cancel),
+                        tone = ArzhivaTone.DANGER,
+                        onClick = onCancel
+                    )
+                }
+            }
+            if (item.status == LocalSendTransferStatus.TRANSFERRING) {
+                ArzhivaProgressTrack(
+                    progress = progress,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            item.errorMessage?.let { err ->
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.statusDanger
+                )
             }
         }
     }

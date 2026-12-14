@@ -7,8 +7,12 @@ import com.drdisagree.teledrive.domain.model.FileQuerySpec
 import com.drdisagree.teledrive.domain.model.FileSortField
 import com.drdisagree.teledrive.domain.model.SortDirection
 import com.drdisagree.teledrive.domain.repository.FileRepository
+import com.drdisagree.teledrive.domain.repository.StorageSourceRepository
+import com.drdisagree.teledrive.domain.repository.TagRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
+import com.drdisagree.teledrive.domain.repository.UnifiedSearchHit
+import com.drdisagree.teledrive.domain.repository.UnifiedSearchRepository
 import com.drdisagree.teledrive.domain.usecase.MakeAvailableOfflineUseCase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -36,7 +40,10 @@ class SearchViewModel(
     private val fileRepository: FileRepository,
     private val trashRepository: TrashRepository,
     private val transferRepository: TransferRepository,
-    private val makeAvailableOffline: MakeAvailableOfflineUseCase
+    private val makeAvailableOffline: MakeAvailableOfflineUseCase,
+    private val unifiedSearchRepository: UnifiedSearchRepository? = null,
+    private val tagRepository: TagRepository? = null,
+    private val storageSourceRepository: StorageSourceRepository? = null
 ) : ViewModel() {
 
     private val selection = MutableStateFlow<Set<String>>(emptySet())
@@ -45,7 +52,15 @@ class SearchViewModel(
 
     private val query = MutableStateFlow("")
     private val filters = MutableStateFlow(SearchFilters())
+    private val selectedSourceId = MutableStateFlow<String?>(null)
+    private val selectedTagId = MutableStateFlow<String?>(null)
     private val searching = MutableStateFlow(false)
+
+    private val availableSources = (storageSourceRepository?.observeEnabledSources() ?: flowOf(emptyList()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val availableTags = (tagRepository?.observeAllTags() ?: flowOf(emptyList()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val results = combine(
         query.debounce(250.milliseconds).distinctUntilChanged(),
@@ -93,26 +108,77 @@ class SearchViewModel(
             }
         }
 
+    private val unifiedHits: Flow<List<UnifiedSearchHit>> = combine(
+        query.debounce(200.milliseconds).distinctUntilChanged(),
+        selectedSourceId,
+        selectedTagId
+    ) { text, sourceId, tagId ->
+        Triple(text, sourceId, tagId)
+    }.flatMapLatest { (text, sourceId, tagId) ->
+        val repo = unifiedSearchRepository
+        if (repo == null || (text.isBlank() && sourceId == null && tagId == null)) {
+            flowOf(emptyList())
+        } else {
+            kotlinx.coroutines.flow.flow {
+                emit(repo.search(query = text, sourceIdFilter = sourceId, tagIdFilter = tagId))
+            }
+        }
+    }
+
     private val base: Flow<SearchUiState> = combine(
         query,
         filters,
         results,
         searching,
-        folderResults
-    ) { text, filterValues, resultList, isSearching, folderList ->
+        folderResults,
+        unifiedHits
+    ) { arr ->
+        val text = arr[0] as String
+        @Suppress("UNCHECKED_CAST")
+        val filterValues = arr[1] as SearchFilters
+        @Suppress("UNCHECKED_CAST")
+        val resultList = arr[2] as List<com.drdisagree.teledrive.domain.model.DriveFile>
+        val isSearching = arr[3] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val folderList = arr[4] as List<com.drdisagree.teledrive.domain.model.DriveFolder>
+        @Suppress("UNCHECKED_CAST")
+        val hits = arr[5] as List<UnifiedSearchHit>
         SearchUiState(
             query = text,
             filters = filterValues,
             results = resultList,
             folders = folderList,
+            unifiedHits = hits,
             searching = isSearching,
             searched = text.isNotBlank() || filterValues != SearchFilters()
         )
     }
 
-    val uiState: StateFlow<SearchUiState> = combine(base, selection) { state, selected ->
-        // Results change as the query does, so a selection cannot outlive them.
-        state.copy(selection = selected.intersect(state.results.map { it.id }.toSet()))
+    val uiState: StateFlow<SearchUiState> = combine(
+        base,
+        selection,
+        availableSources,
+        availableTags,
+        selectedSourceId,
+        selectedTagId
+    ) { arr ->
+        val state = arr[0] as SearchUiState
+        @Suppress("UNCHECKED_CAST")
+        val selected = arr[1] as Set<String>
+        @Suppress("UNCHECKED_CAST")
+        val sourcesList = arr[2] as List<com.drdisagree.teledrive.domain.storage.StorageSource>
+        @Suppress("UNCHECKED_CAST")
+        val tagsList = arr[3] as List<com.drdisagree.teledrive.domain.storage.FileTag>
+        val srcId = arr[4] as String?
+        val tId = arr[5] as String?
+        state.copy(
+            sources = sourcesList,
+            tags = tagsList,
+            selectedSourceId = srcId,
+            selectedTagId = tId,
+            searched = state.searched || srcId != null || tId != null,
+            selection = selected.intersect(state.results.map { it.id }.toSet())
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
 
     fun toggleSelection(id: String) {
@@ -163,7 +229,20 @@ class SearchViewModel(
         }
     }
 
+    fun deleteSelectedPermanently() {
+        val ids = selection.value.toList()
+        if (ids.isEmpty()) return
+        clearSelection()
+        viewModelScope.launch {
+            withContext(NonCancellable) { trashRepository.deleteFilesPermanently(ids) }
+        }
+    }
+
     fun setQuery(value: String) = query.update { value }
+
+    fun setSourceFilter(sourceId: String?) = selectedSourceId.update { sourceId }
+
+    fun setTagFilter(tagId: String?) = selectedTagId.update { tagId }
 
     fun setCategory(category: FileCategory?) = filters.update { it.copy(category = category) }
 

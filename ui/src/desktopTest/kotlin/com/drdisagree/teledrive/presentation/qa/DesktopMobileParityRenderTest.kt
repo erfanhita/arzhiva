@@ -11,27 +11,53 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.paging.PagingData
 import com.drdisagree.teledrive.core.common.AppResult
+import com.drdisagree.teledrive.core.dispatchers.DispatcherProvider
 import com.drdisagree.teledrive.core.files.FileImporter
 import com.drdisagree.teledrive.core.files.PendingShare
+import com.drdisagree.teledrive.core.network.NetworkMonitor
+import com.drdisagree.teledrive.core.network.NetworkStatus
+import com.drdisagree.teledrive.core.power.PowerMonitor
+import com.drdisagree.teledrive.core.publish.PublishScheduler
+import com.drdisagree.teledrive.core.security.AppLockManager
+import com.drdisagree.teledrive.domain.localsend.LocalSendDeviceType
+import com.drdisagree.teledrive.domain.localsend.LocalSendPeer
+import com.drdisagree.teledrive.domain.localsend.LocalSendRepository
+import com.drdisagree.teledrive.domain.localsend.LocalSendState
 import com.drdisagree.teledrive.domain.model.BackupState
 import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.DriveFolder
+import com.drdisagree.teledrive.domain.model.DriveMetrics
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.domain.model.FileQuerySpec
 import com.drdisagree.teledrive.domain.model.FileSortField
 import com.drdisagree.teledrive.domain.model.GalleryDay
 import com.drdisagree.teledrive.domain.model.GalleryEntry
 import com.drdisagree.teledrive.domain.model.MediaAlbum
+import com.drdisagree.teledrive.domain.model.PendingPublishSummary
 import com.drdisagree.teledrive.domain.model.SortDirection
+import com.drdisagree.teledrive.domain.model.StorageSlice
 import com.drdisagree.teledrive.domain.model.TransferSection
 import com.drdisagree.teledrive.domain.model.TransferTask
 import com.drdisagree.teledrive.domain.model.UserPreferences
+import com.drdisagree.teledrive.core.telegram.TelegramConnectionState
+import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
 import com.drdisagree.teledrive.domain.repository.FileRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
+import com.drdisagree.teledrive.domain.repository.StorageSourceRepository
+import com.drdisagree.teledrive.domain.repository.SyncRepository
+import com.drdisagree.teledrive.domain.repository.TagRepository
 import com.drdisagree.teledrive.domain.repository.TelegramAuthRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
+import com.drdisagree.teledrive.domain.repository.TrashRepository
+import com.drdisagree.teledrive.domain.repository.UnifiedSearchHit
+import com.drdisagree.teledrive.domain.repository.UnifiedSearchRepository
+import com.drdisagree.teledrive.domain.storage.DeviceFileCategory
+import com.drdisagree.teledrive.domain.storage.FileTag
+import com.drdisagree.teledrive.domain.storage.StorageEntry
+import com.drdisagree.teledrive.domain.storage.StorageProviderType
+import com.drdisagree.teledrive.domain.storage.StorageSource
 import com.drdisagree.teledrive.core.telegram.TelegramAuthState
 import com.drdisagree.teledrive.domain.usecase.MakeAvailableOfflineUseCase
 import com.drdisagree.teledrive.domain.usecase.ObserveStorageInsightsUseCase
@@ -47,11 +73,21 @@ import com.drdisagree.teledrive.presentation.designsystem.ArzhivaPrimaryButton
 import com.drdisagree.teledrive.presentation.files.FileClipboard
 import com.drdisagree.teledrive.presentation.files.FilesScreen
 import com.drdisagree.teledrive.presentation.files.FilesViewModel
+import com.drdisagree.teledrive.presentation.files.MultiSourceBrowserState
+import com.drdisagree.teledrive.presentation.files.MultiSourceFilesBrowser
+import com.drdisagree.teledrive.presentation.home.HomeScreen
+import com.drdisagree.teledrive.presentation.home.HomeViewModel
 import com.drdisagree.teledrive.presentation.navigation.BottomBarHeight
 import com.drdisagree.teledrive.presentation.navigation.LocalBottomBarHeight
 import com.drdisagree.teledrive.presentation.navigation.LocalBottomBarInset
+import com.drdisagree.teledrive.presentation.nearby.NearbyScreen
+import com.drdisagree.teledrive.presentation.nearby.NearbyViewModel
 import com.drdisagree.teledrive.presentation.onboarding.OnboardingScreen
 import com.drdisagree.teledrive.presentation.onboarding.OnboardingViewModel
+import com.drdisagree.teledrive.presentation.permissions.AppPermission
+import com.drdisagree.teledrive.presentation.permissions.PermissionChecker
+import com.drdisagree.teledrive.presentation.search.SearchScreen
+import com.drdisagree.teledrive.presentation.search.SearchViewModel
 import com.drdisagree.teledrive.presentation.platform.system.StandardFolderPaths
 import com.drdisagree.teledrive.presentation.platform.system.DeleteConsentLauncher
 import com.drdisagree.teledrive.presentation.platform.system.DeviceOwnerGate
@@ -305,6 +341,154 @@ class DesktopMobileParityRenderTest {
         }
     }
 
+    @Test
+    fun `renders arzhiva 2 local-first home nearby sources and unified search on desktop and mobile`() {
+        val homeVm = createHomeVm()
+        val nearbyVm = createNearbyVm()
+        val searchVm = createSearchVm().apply { setQuery("invoice") }
+        val sourcesChannelsVm = createChannelsVm()
+
+        renderFrame("home_local_desktop.png", 1280, 800, desktopPointer = true, outDir = null) {
+            HomeScreen(
+                onOpenFile = { _, _ -> },
+                onOpenFolder = {},
+                onOpenMyData = {},
+                onOpenTransfers = {},
+                onOpenChannels = {},
+                onOpenBackupSettings = {},
+                onOpenSecuritySettings = {},
+                viewModel = homeVm
+            )
+        }
+        renderFrame("home_local_mobile.png", 412, 915, desktopPointer = false, outDir = null) {
+            HomeScreen(
+                onOpenFile = { _, _ -> },
+                onOpenFolder = {},
+                onOpenMyData = {},
+                onOpenTransfers = {},
+                onOpenChannels = {},
+                onOpenBackupSettings = {},
+                onOpenSecuritySettings = {},
+                viewModel = homeVm
+            )
+        }
+        renderFrame("nearby_desktop.png", 1280, 800, desktopPointer = true, outDir = null) {
+            NearbyScreen(onBack = {}, viewModel = nearbyVm)
+        }
+        renderFrame("nearby_mobile.png", 412, 915, desktopPointer = false, outDir = null) {
+            NearbyScreen(onBack = {}, viewModel = nearbyVm)
+        }
+        renderFrame("sources_hub_mobile.png", 412, 915, desktopPointer = false, outDir = null) {
+            ChannelsScreen(onBack = {}, viewModel = sourcesChannelsVm)
+        }
+        renderFrame("unified_search_desktop.png", 1280, 800, desktopPointer = true, outDir = null) {
+            SearchScreen(
+                onBack = {},
+                onOpenFile = { _, _ -> },
+                onOpenFolder = { _, _ -> },
+                viewModel = searchVm
+            )
+        }
+    }
+
+    @Test
+    fun `renders device category quick grid and pdf list cleanly on desktop and mobile`() {
+        val localSource = StorageSource(
+            id = "local:device",
+            type = StorageProviderType.LOCAL,
+            displayName = "This Device"
+        )
+        val photoEntries = listOf(
+            StorageEntry(
+                entryId = "local:device::/DCIM/Camera/IMG_001.jpg",
+                sourceId = "local:device",
+                sourceType = StorageProviderType.LOCAL,
+                parentPath = "/DCIM/Camera",
+                path = "/DCIM/Camera/IMG_001.jpg",
+                name = "IMG_001.jpg",
+                isDirectory = false,
+                sizeBytes = 2_400_000L,
+                mimeType = "image/jpeg",
+                localPath = "/DCIM/Camera/IMG_001.jpg"
+            ),
+            StorageEntry(
+                entryId = "local:device::/Download/scan.png",
+                sourceId = "local:device",
+                sourceType = StorageProviderType.LOCAL,
+                parentPath = "/Download",
+                path = "/Download/scan.png",
+                name = "scan.png",
+                isDirectory = false,
+                sizeBytes = 850_000L,
+                mimeType = "image/png",
+                localPath = "/Download/scan.png"
+            )
+        )
+        val photosState = MultiSourceBrowserState(
+            activeSource = localSource,
+            entries = photoEntries,
+            selectedPaths = setOf(photoEntries.first().path),
+            deviceCategory = DeviceFileCategory.PHOTOS,
+            categoryGridView = true,
+            missingCategoryPermission = AppPermission.MEDIA_IMAGES
+        )
+        renderFrame("device_photos_grid_mobile.png", 412, 915, desktopPointer = false, outDir = null) {
+            MultiSourceFilesBrowser(
+                browserState = photosState,
+                allSources = listOf(localSource),
+                nearbyPeers = emptyList(),
+                bottomPadding = 0.dp,
+                onNavigatePath = { _, _ -> },
+                onNavigateUp = {},
+                onRefresh = {},
+                onOpenFile = {},
+                onCreateFolder = {},
+                onRenameEntry = { _, _ -> },
+                onDeleteEntry = {},
+                onTransferEntry = { _, _, _ -> },
+                onSendViaLocalSend = { _, _ -> },
+                onOpenNearby = {}
+            )
+        }
+
+        val pdfState = MultiSourceBrowserState(
+            activeSource = localSource,
+            entries = listOf(
+                StorageEntry(
+                    entryId = "local:device::/Documents/Tax_2026.pdf",
+                    sourceId = "local:device",
+                    sourceType = StorageProviderType.LOCAL,
+                    parentPath = "/Documents",
+                    path = "/Documents/Tax_2026.pdf",
+                    name = "Tax_2026.pdf",
+                    isDirectory = false,
+                    sizeBytes = 1_240_000L,
+                    mimeType = "application/pdf",
+                    localPath = "/Documents/Tax_2026.pdf"
+                )
+            ),
+            deviceCategory = DeviceFileCategory.PDFS
+        )
+        renderFrame("device_pdfs_desktop.png", 1280, 800, desktopPointer = true, outDir = null) {
+            MultiSourceFilesBrowser(
+                browserState = pdfState,
+                allSources = listOf(localSource),
+                nearbyPeers = emptyList(),
+                bottomPadding = 0.dp,
+                onNavigatePath = { _, _ -> },
+                onNavigateUp = {},
+                onRefresh = {},
+                onOpenFile = {},
+                onCreateFolder = {},
+                onRenameEntry = { _, _ -> },
+                onDeleteEntry = {},
+                onTransferEntry = { _, _, _ -> },
+                onSendViaLocalSend = { _, _ -> },
+                onOpenNearby = {}
+            )
+        }
+    }
+
     @OptIn(ExperimentalComposeUiApi::class)
     private fun renderFrame(
         name: String,
@@ -443,7 +627,165 @@ class DesktopMobileParityRenderTest {
             override fun stop() = Unit
             override fun regenerateToken(): String? = null
         }
-        return ChannelsViewModel(channelRepo, ObserveStorageInsightsUseCase(fileRepo), webDav)
+        val sourceRepo = FakeStorageSourceRepository()
+        return ChannelsViewModel(channelRepo, ObserveStorageInsightsUseCase(fileRepo), webDav, sourceRepo)
+    }
+
+    private fun createHomeVm(): HomeViewModel {
+        val fileRepo = FakeFileRepository()
+        val transferRepo = FakeTransferRepository()
+        val settings = FakeSettingsRepository()
+        val backupRepo = object : BackupRepository by unused() {
+            override fun observeActiveSession() = flowOf(null)
+            override fun observeLastBackupAt() = flowOf<Long?>(null)
+        }
+        val syncRepo = object : SyncRepository by unused() {
+            override val syncing = MutableStateFlow(false)
+            override val indexedSoFar = MutableStateFlow(0)
+            override val lockedFileCounts = flowOf(emptyMap<Long, Int>())
+        }
+        val authRepo = object : TelegramAuthRepository by unused() {
+            override val authState = MutableStateFlow<TelegramAuthState>(TelegramAuthState.Initializing)
+            override val connectionState = MutableStateFlow(TelegramConnectionState.CONNECTING)
+            override fun hasEnvCredentials() = false
+        }
+        val net = object : NetworkMonitor {
+            override val status = MutableStateFlow(NetworkStatus.UNMETERED)
+            override fun currentStatus() = NetworkStatus.UNMETERED
+        }
+        val perms = object : PermissionChecker by unused() {
+            override fun missingCritical() = emptyList<AppPermission>()
+        }
+        val lock = AppLockManager(settings)
+        val chRepo = object : ChannelRepository by unused() {
+            override fun observeChannels() = flowOf(emptyList<DriveChannel>())
+            override fun observeActiveChannel() = flowOf<DriveChannel?>(null)
+            override fun observeActiveChannelId() = flowOf<Long?>(null)
+        }
+        val pwr = object : PowerMonitor {
+            override val charging = MutableStateFlow(true)
+            override fun isCharging() = true
+        }
+        val pub = object : PublishScheduler {
+            override fun kick() = Unit
+        }
+        val dispatchers = object : DispatcherProvider {
+            override val io = testDispatcher
+            override val default = testDispatcher
+            override val main = testDispatcher
+        }
+        return HomeViewModel(
+            fileRepository = fileRepo,
+            transferRepository = transferRepo,
+            backupRepository = backupRepo,
+            syncRepository = syncRepo,
+            telegramAuthRepository = authRepo,
+            networkMonitor = net,
+            permissionChecker = perms,
+            appLockManager = lock,
+            settingsRepository = settings,
+            channelRepository = chRepo,
+            powerMonitor = pwr,
+            publishScheduler = pub,
+            fileImporter = unused(),
+            trashRepository = unused(),
+            observeStorageInsights = ObserveStorageInsightsUseCase(fileRepo),
+            dispatchers = dispatchers,
+            storageSourceRepository = FakeStorageSourceRepository()
+        )
+    }
+
+    private fun createNearbyVm(): NearbyViewModel {
+        val localSendRepo = object : LocalSendRepository by unused() {
+            override val state = MutableStateFlow(
+                LocalSendState(
+                    receivingEnabled = true,
+                    quickSave = false,
+                    deviceAlias = "ARZHIVA-Test",
+                    port = 53317,
+                    localAddresses = listOf("192.168.1.42"),
+                    vpnActive = true,
+                    vpnBlockingLan = false,
+                    peers = listOf(
+                        LocalSendPeer(
+                            alias = "Pixel 9",
+                            deviceModel = "Pixel",
+                            deviceType = LocalSendDeviceType.MOBILE,
+                            fingerprint = "fp-1",
+                            ipAddress = "192.168.1.55",
+                            port = 53317
+                        )
+                    )
+                )
+            )
+            override suspend fun startReceiving(preferredPort: Int) = AppResult.Success(Unit)
+            override suspend fun scanPeers() = Unit
+        }
+        return NearbyViewModel(localSendRepo, FakeStorageSourceRepository())
+    }
+
+    private fun createSearchVm(): SearchViewModel {
+        val fileRepo = FakeFileRepository()
+        val transferRepo = FakeTransferRepository()
+        val searchRepo = object : UnifiedSearchRepository {
+            override suspend fun indexEntries(sourceId: String, entries: List<com.drdisagree.teledrive.domain.storage.StorageEntry>) = Unit
+            override suspend fun removeSourceIndex(sourceId: String) = Unit
+            override suspend fun search(
+                query: String,
+                sourceIdFilter: String?,
+                tagIdFilter: String?,
+                limit: Int
+            ) = listOf(
+                UnifiedSearchHit(
+                    entryId = "local:device::/Docs/invoice.pdf",
+                    sourceId = "local:device",
+                    sourceName = "This Device",
+                    sourceType = StorageProviderType.LOCAL,
+                    name = "invoice.pdf",
+                    relativePath = "/Docs/invoice.pdf",
+                    isDirectory = false,
+                    sizeBytes = 24_000L,
+                    mimeType = "application/pdf",
+                    localPath = "/Docs/invoice.pdf"
+                )
+            )
+        }
+        val tagRepo = object : TagRepository by unused() {
+            override fun observeAllTags() = flowOf(listOf(FileTag("t1", "finance", "#14B8A6")))
+        }
+        return SearchViewModel(
+            fileRepository = fileRepo,
+            trashRepository = unused(),
+            transferRepository = transferRepo,
+            makeAvailableOffline = MakeAvailableOfflineUseCase(fileRepo, transferRepo),
+            unifiedSearchRepository = searchRepo,
+            tagRepository = tagRepo,
+            storageSourceRepository = FakeStorageSourceRepository()
+        )
+    }
+
+    private class FakeStorageSourceRepository : StorageSourceRepository by unused() {
+        private val sampleSources = listOf(
+            StorageSource(
+                id = "local:device",
+                type = StorageProviderType.LOCAL,
+                displayName = "This Device",
+                rootPath = "/home/user",
+                isEnabled = true,
+                isDefault = true
+            ),
+            StorageSource(
+                id = "s3:r2",
+                type = StorageProviderType.S3,
+                displayName = "Cloudflare R2",
+                endpoint = "https://r2.example.com",
+                isEnabled = true
+            )
+        )
+        override fun observeSources() = flowOf(sampleSources)
+        override fun observeEnabledSources() = flowOf(sampleSources)
+        override suspend fun getSources() = sampleSources
+        override suspend fun ensureLocalSource() = sampleSources.first()
     }
 
     private fun createFilesVm(): FilesViewModel {
@@ -534,6 +876,7 @@ class DesktopMobileParityRenderTest {
         override fun observeSection(section: TransferSection, limit: Int): Flow<List<TransferTask>> =
             flowOf(emptyList())
         override fun observeSectionCount(section: TransferSection): Flow<Int> = flowOf(0)
+        override fun observeActiveCount(): Flow<Int> = flowOf(0)
     }
 
     private class FakeFileRepository : FileRepository by unused() {
@@ -630,5 +973,29 @@ class DesktopMobileParityRenderTest {
         override suspend fun reconcileLocalCopies(ids: List<String>) = Unit
 
         override suspend fun fileIds(spec: FileQuerySpec): List<String> = files.map { it.id }
+
+        override fun observeDriveMetrics(): Flow<DriveMetrics> = flowOf(DriveMetrics())
+
+        override fun observeStorageByCategory(): Flow<List<StorageSlice>> = flowOf(emptyList())
+
+        override fun observeRecent(limit: Int): Flow<List<DriveFile>> = flowOf(files.take(limit))
+
+        override fun observeFavoriteFolders(): Flow<List<DriveFolder>> = flowOf(folders.filter { it.isFavorite })
+
+        override fun observeActiveFilesForInsights(): Flow<List<DriveFile>> = flowOf(files)
+
+        override fun observeFiles(spec: FileQuerySpec): Flow<List<DriveFile>> = flowOf(files)
+
+        override fun searchFolders(
+            nameQuery: String,
+            showHidden: Boolean,
+            showArchived: Boolean
+        ): Flow<List<DriveFolder>> =
+            flowOf(folders.filter { it.name.contains(nameQuery, ignoreCase = true) })
+
+        override fun observePendingPublishSummary(): Flow<PendingPublishSummary> =
+            flowOf(PendingPublishSummary())
+
+        override fun observeReclaimableBytes(): Flow<Long> = flowOf(0L)
     }
 }

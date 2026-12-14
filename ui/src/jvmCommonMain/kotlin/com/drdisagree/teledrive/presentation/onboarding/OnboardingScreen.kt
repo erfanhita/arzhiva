@@ -86,6 +86,7 @@ import org.koin.compose.viewmodel.koinViewModel
 fun OnboardingScreen(
     onOpenProxy: () -> Unit,
     onFinished: () -> Unit,
+    onCancel: (() -> Unit)? = null,
     initialPairingCode: String? = null,
     onConsumePairingCode: () -> Unit = {},
     viewModel: OnboardingViewModel = koinViewModel()
@@ -100,8 +101,12 @@ fun OnboardingScreen(
     var showPairDialog by rememberSaveable { mutableStateOf(false) }
     var deepLinkSyncCode by rememberSaveable { mutableStateOf<String?>(null) }
 
-    AppBackHandler(enabled = state.canGoBack && !showPairDialog) {
-        viewModel.goBack()
+    AppBackHandler(enabled = (state.canGoBack || onCancel != null) && !showPairDialog) {
+        if (state.canGoBack) {
+            viewModel.goBack()
+        } else {
+            onCancel?.invoke()
+        }
     }
 
     LaunchedEffect(initialPairingCode) {
@@ -173,8 +178,10 @@ fun OnboardingScreen(
                     ) {
                         StepHeader(
                             step = state.step,
-                            canGoBack = state.canGoBack,
-                            onBack = { viewModel.goBack() },
+                            canGoBack = state.canGoBack || onCancel != null,
+                            onBack = {
+                                if (state.canGoBack) viewModel.goBack() else onCancel?.invoke()
+                            },
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(14.dp))
@@ -222,8 +229,10 @@ fun OnboardingScreen(
 
                 StepHeader(
                     step = state.step,
-                    canGoBack = state.canGoBack,
-                    onBack = { viewModel.goBack() },
+                    canGoBack = state.canGoBack || onCancel != null,
+                    onBack = {
+                        if (state.canGoBack) viewModel.goBack() else onCancel?.invoke()
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
 

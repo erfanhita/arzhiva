@@ -18,5 +18,8 @@ data class AppUiState(
     val connectionState: TelegramConnectionState = TelegramConnectionState.CONNECTING,
     val connectionHealth: ConnectionHealth = ConnectionHealth.CONNECTING,
     val activeTransferCount: Int = 0,
-    val activeDriveName: String? = null
+    val activeDriveName: String? = null,
+    val isTelegramConfigured: Boolean = false,
+    val activeSourceName: String? = null,
+    val sourceCount: Int = 1
 )

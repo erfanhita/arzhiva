@@ -6,7 +6,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -25,9 +27,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.drdisagree.teledrive.domain.model.DriveChannel
+import com.drdisagree.teledrive.presentation.designsystem.arzhivaPressScale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
@@ -42,6 +46,7 @@ fun DriveAvatarSwitcher(
     channel: DriveChannel,
     canCycle: Boolean,
     onCycle: (Int) -> Unit,
+    onClick: (() -> Unit)? = null,
     size: Dp = 48.dp,
     contentDescription: String? = null
 ) {
@@ -49,6 +54,7 @@ fun DriveAvatarSwitcher(
     val offset = remember { Animatable(0f) }
     var incoming by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val interactionSource = remember { MutableInteractionSource() }
 
     LaunchedEffect(channel.chatId) {
         if (incoming != 0) {
@@ -62,7 +68,15 @@ fun DriveAvatarSwitcher(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(size)
+            .arzhivaPressScale(interactionSource, enabled = onClick != null)
             .clip(CircleShape)
+            .clickable(
+                enabled = onClick != null,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = { onClick?.invoke() }
+            )
             .pointerInput(sizePx, canCycle) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { change, dragAmount ->

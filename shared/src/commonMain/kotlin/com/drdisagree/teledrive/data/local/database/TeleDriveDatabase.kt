@@ -5,29 +5,41 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import com.drdisagree.teledrive.data.local.dao.BackupDao
 import com.drdisagree.teledrive.data.local.dao.CacheDao
+import com.drdisagree.teledrive.data.local.dao.ContentLocationDao
 import com.drdisagree.teledrive.data.local.dao.ExclusionDao
 import com.drdisagree.teledrive.data.local.dao.FileDao
 import com.drdisagree.teledrive.data.local.dao.FilePartDao
+import com.drdisagree.teledrive.data.local.dao.FileVersionDao
 import com.drdisagree.teledrive.data.local.dao.ProxyDao
 import com.drdisagree.teledrive.data.local.dao.FolderDao
 import com.drdisagree.teledrive.data.local.dao.FolderTombstoneDao
 import com.drdisagree.teledrive.data.local.dao.PendingDeleteDao
 import com.drdisagree.teledrive.data.local.dao.StorageChannelDao
+import com.drdisagree.teledrive.data.local.dao.StorageSourceDao
+import com.drdisagree.teledrive.data.local.dao.TagDao
 import com.drdisagree.teledrive.data.local.dao.ThumbnailDao
 import com.drdisagree.teledrive.data.local.dao.TransferDao
+import com.drdisagree.teledrive.data.local.dao.UnifiedSearchFtsDao
 import com.drdisagree.teledrive.data.local.entity.BackupRecordEntity
 import com.drdisagree.teledrive.data.local.entity.BackupSessionEntity
 import com.drdisagree.teledrive.data.local.entity.CacheEntryEntity
+import com.drdisagree.teledrive.data.local.entity.ContentObjectEntity
 import com.drdisagree.teledrive.data.local.entity.ExclusionEntity
 import com.drdisagree.teledrive.data.local.entity.FileEntity
+import com.drdisagree.teledrive.data.local.entity.FileLocationEntity
 import com.drdisagree.teledrive.data.local.entity.FilePartEntity
+import com.drdisagree.teledrive.data.local.entity.FileTagEntity
+import com.drdisagree.teledrive.data.local.entity.FileVersionEntity
 import com.drdisagree.teledrive.data.local.entity.ProxyEntity
 import com.drdisagree.teledrive.data.local.entity.FolderEntity
 import com.drdisagree.teledrive.data.local.entity.FolderTombstoneEntity
 import com.drdisagree.teledrive.data.local.entity.PendingDeleteEntity
 import com.drdisagree.teledrive.data.local.entity.StorageChannelEntity
+import com.drdisagree.teledrive.data.local.entity.StorageSourceEntity
+import com.drdisagree.teledrive.data.local.entity.TagEntity
 import com.drdisagree.teledrive.data.local.entity.ThumbnailEntity
 import com.drdisagree.teledrive.data.local.entity.TransferEntity
+import com.drdisagree.teledrive.data.local.entity.UnifiedSearchFtsEntity
 
 @Database(
     entities = [
@@ -43,9 +55,16 @@ import com.drdisagree.teledrive.data.local.entity.TransferEntity
         PendingDeleteEntity::class,
         FilePartEntity::class,
         ProxyEntity::class,
-        FolderTombstoneEntity::class
+        FolderTombstoneEntity::class,
+        StorageSourceEntity::class,
+        ContentObjectEntity::class,
+        FileLocationEntity::class,
+        FileVersionEntity::class,
+        TagEntity::class,
+        FileTagEntity::class,
+        UnifiedSearchFtsEntity::class
     ],
-    version = 19,
+    version = 21,
     exportSchema = true
 )
 @ConstructedBy(TeleDriveDatabaseConstructor::class)
@@ -62,6 +81,11 @@ abstract class TeleDriveDatabase : RoomDatabase() {
     abstract fun filePartDao(): FilePartDao
     abstract fun proxyDao(): ProxyDao
     abstract fun folderTombstoneDao(): FolderTombstoneDao
+    abstract fun storageSourceDao(): StorageSourceDao
+    abstract fun contentLocationDao(): ContentLocationDao
+    abstract fun fileVersionDao(): FileVersionDao
+    abstract fun tagDao(): TagDao
+    abstract fun unifiedSearchFtsDao(): UnifiedSearchFtsDao
 
     companion object {
         const val NAME = "teledrive.db"

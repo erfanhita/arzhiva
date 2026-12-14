@@ -12,7 +12,8 @@ class StorageProviderRegistry(
     fun providerOf(type: StorageProviderType): StorageProvider? = byType[type]
 
     fun activeProvider(): StorageProvider =
-        byType[StorageProviderType.TELEGRAM]
+        byType[StorageProviderType.LOCAL]
+            ?: byType[StorageProviderType.TELEGRAM]
             ?: byType.values.firstOrNull()
             ?: error("No operational storage provider registered")
 
@@ -25,7 +26,7 @@ class StorageProviderRegistry(
                 type = type,
                 capabilities = registered?.capabilities ?: defaultPlannedCapabilities(type),
                 isRegistered = registered != null,
-                isOperational = registered != null && type.isOperationalInPhase1
+                isOperational = registered != null
             )
         }
 

@@ -364,7 +364,10 @@ class BackupRepositoryImpl(
             durationMs = media.durationMs,
             createdAt = media.capturedAt ?: source.lastModified().takeIf { it > 0 } ?: now,
             modifiedAt = source.lastModified().takeIf { it > 0 } ?: now,
-            addedAt = now
+            addedAt = now,
+            latitude = media.latitude,
+            longitude = media.longitude,
+            cameraModel = media.cameraModel
         )
         fileDao.upsert(entity)
         return entity.id

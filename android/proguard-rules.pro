@@ -23,3 +23,32 @@
 -keepclasseswithmembers class com.drdisagree.teledrive.data.remote.telegram.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keepclassmembers class com.drdisagree.teledrive.domain.storage.** {
+    *** Companion;
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keepclassmembers class com.drdisagree.teledrive.core.localsend.** {
+    *** Companion;
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# SMBJ / SSHJ / BouncyCastle crypto & reflection-based factories on Android
+-keep class com.hierynomus.** { *; }
+-keep class net.schmizz.** { *; }
+-keep class org.bouncycastle.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn org.ietf.jgss.**
+-dontwarn javax.security.auth.**
+-dontwarn javax.security.sasl.**
+-dontwarn javax.el.**
+-dontwarn java.lang.management.**
+-dontwarn org.slf4j.**
+
+# Apache Commons Compress optional codecs & Coil SVG
+-dontwarn org.apache.commons.compress.compressors.brotli.**
+-dontwarn org.apache.commons.compress.compressors.zstandard.**
+-dontwarn org.apache.commons.compress.compressors.pack200.**
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.brotli.dec.**
+-dontwarn org.objectweb.asm.**
+-keep class coil3.svg.** { *; }

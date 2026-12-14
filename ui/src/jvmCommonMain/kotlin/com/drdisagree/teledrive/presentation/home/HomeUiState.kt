@@ -8,6 +8,7 @@ import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.DriveFolder
 import com.drdisagree.teledrive.domain.model.StorageSlice
+import com.drdisagree.teledrive.domain.storage.StorageSource
 
 data class HomeUiState(
     val loading: Boolean = true,
@@ -35,5 +36,7 @@ data class HomeUiState(
     val activeChannel: DriveChannel? = null,
     val storage: List<StorageSlice> = emptyList(),
     val autoBackupEnabled: Boolean = false,
-    val lastBackupAt: Long? = null
+    val lastBackupAt: Long? = null,
+    val sources: List<StorageSource> = emptyList(),
+    val isTelegramConfigured: Boolean = false
 )

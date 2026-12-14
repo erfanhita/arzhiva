@@ -60,5 +60,9 @@ data class FileEntity(
     val modifiedAt: Long,
     val addedAt: Long,
     val manifestExtra: String? = null,
-    val remoteBase: String? = null
+    val remoteBase: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val cameraModel: String? = null,
+    val sourceId: String? = null
 )

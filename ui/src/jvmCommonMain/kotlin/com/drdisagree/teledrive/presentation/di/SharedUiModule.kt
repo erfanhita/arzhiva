@@ -7,9 +7,16 @@ import com.drdisagree.teledrive.presentation.files.FileClipboard
 import com.drdisagree.teledrive.presentation.files.FilesViewModel
 import com.drdisagree.teledrive.presentation.gallery.GalleryViewModel
 import com.drdisagree.teledrive.presentation.home.HomeViewModel
+import com.drdisagree.teledrive.presentation.nearby.NearbyViewModel
 import com.drdisagree.teledrive.presentation.onboarding.OnboardingViewModel
 import com.drdisagree.teledrive.presentation.pairing.DevicePairingViewModel
 import com.drdisagree.teledrive.presentation.note.NoteEditorViewModel
+import com.drdisagree.teledrive.presentation.preview.NoopPlatformImageTranscoder
+import com.drdisagree.teledrive.presentation.preview.NoopPlatformPdfRenderer
+import com.drdisagree.teledrive.presentation.preview.NoopPlatformSqliteInspector
+import com.drdisagree.teledrive.presentation.preview.PlatformImageTranscoder
+import com.drdisagree.teledrive.presentation.preview.PlatformPdfRenderer
+import com.drdisagree.teledrive.presentation.preview.PlatformSqliteInspector
 import com.drdisagree.teledrive.presentation.preview.PreviewContentResolver
 import com.drdisagree.teledrive.presentation.preview.PreviewViewModel
 import com.drdisagree.teledrive.presentation.proxy.ProxyViewModel
@@ -23,6 +30,9 @@ import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val sharedUiModule = module {
+    single<PlatformImageTranscoder> { NoopPlatformImageTranscoder }
+    single<PlatformPdfRenderer> { NoopPlatformPdfRenderer }
+    single<PlatformSqliteInspector> { NoopPlatformSqliteInspector }
     singleOf(::PreviewContentResolver)
     singleOf(::FileClipboard)
     viewModelOf(::AppViewModel)
@@ -32,6 +42,7 @@ val sharedUiModule = module {
     viewModelOf(::FilesViewModel)
     viewModelOf(::GalleryViewModel)
     viewModelOf(::HomeViewModel)
+    viewModelOf(::NearbyViewModel)
     viewModelOf(::OnboardingViewModel)
     viewModelOf(::DevicePairingViewModel)
     viewModelOf(::NoteEditorViewModel)

@@ -1,7 +1,9 @@
 package com.drdisagree.teledrive.presentation.preview
 
-import org.jetbrains.compose.resources.StringResource
+import com.drdisagree.teledrive.core.files.ExtractedRichDocument
+import com.drdisagree.teledrive.core.files.ExtractedTable
 import com.drdisagree.teledrive.core.media.MediaPart
+import org.jetbrains.compose.resources.StringResource
 
 sealed interface PreviewContent {
 
@@ -24,6 +26,10 @@ sealed interface PreviewContent {
     data class Pdf(val path: String) : PreviewContent
 
     data class PlainText(val text: String, val truncated: Boolean) : PreviewContent
+
+    data class RichDocument(val document: ExtractedRichDocument) : PreviewContent
+
+    data class Table(val table: ExtractedTable) : PreviewContent
 
     data class Archive(val entries: List<ArchiveEntry>, val format: String) : PreviewContent
 

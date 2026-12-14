@@ -14,8 +14,13 @@ sealed interface Route {
     data class Files(
         val folderId: String? = null,
         val focusFileId: String? = null,
-        val initialFilter: String? = null
+        val initialFilter: String? = null,
+        val sourceId: String? = null,
+        val path: String? = null
     ) : Route
+
+    @Serializable
+    data object Nearby : Route
 
     @Serializable
     data object Gallery : Route
@@ -40,7 +45,8 @@ sealed interface Route {
         val hiddenOnly: Boolean = false,
         val archivedOnly: Boolean = false,
         val sortField: String? = null,
-        val sortDescending: Boolean = false
+        val sortDescending: Boolean = false,
+        val localPath: String? = null
     ) : Route
 
     @Serializable

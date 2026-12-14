@@ -88,9 +88,13 @@ interface FileRepository {
 
     suspend fun createFolder(parentId: String?, name: String): AppResult<DriveFolder>
 
-    suspend fun folderNamesIn(parentId: String?): List<String>
+    suspend fun folderNamesIn(parentId: String?, targetChatId: Long? = null): List<String>
 
-    suspend fun fileIdsNamed(folderId: String?, name: String): List<String>
+    suspend fun fileIdsNamed(
+        folderId: String?,
+        name: String,
+        targetChatId: Long? = null
+    ): List<String>
 
     suspend fun renameFile(id: String, newName: String): AppResult<Unit>
 
@@ -125,7 +129,8 @@ interface FileRepository {
     suspend fun importLocalFile(
         localPath: String,
         folderId: String?,
-        displayName: String? = null
+        displayName: String? = null,
+        targetChatId: Long? = null
     ): AppResult<DriveFile>
 
     fun observeFilesByIds(ids: List<String>): Flow<List<DriveFile>>
@@ -150,13 +155,21 @@ interface FileRepository {
 
     suspend fun linkPreview(url: String): LinkMetadata?
 
-    suspend fun findDuplicate(localPath: String): DriveFile?
+    suspend fun findDuplicate(localPath: String, targetChatId: Long? = null): DriveFile?
 
     suspend fun sweepImportOrphans()
 
-    suspend fun resolveImportFolder(relativePath: String, parentId: String?): String?
+    suspend fun resolveImportFolder(
+        relativePath: String,
+        parentId: String?,
+        targetChatId: Long? = null
+    ): String?
 
-    suspend fun reviveTrashedCopy(localPath: String, folderId: suspend () -> String?): DriveFile?
+    suspend fun reviveTrashedCopy(
+        localPath: String,
+        targetChatId: Long? = null,
+        folderId: suspend () -> String?
+    ): DriveFile?
 
     /** Removes only the local copy; remote copy must be verified first. */
     suspend fun deleteLocalCopy(ids: List<String>): AppResult<LocalCleanup>

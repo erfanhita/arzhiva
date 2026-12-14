@@ -30,7 +30,11 @@ fun FileEntity.toDomain(): DriveFile = DriveFile(
     iconFileId = iconFileId,
     createdAt = createdAt,
     modifiedAt = modifiedAt,
-    addedAt = addedAt
+    addedAt = addedAt,
+    latitude = latitude,
+    longitude = longitude,
+    cameraModel = cameraModel,
+    sourceId = sourceId
 )
 
 fun DriveFile.toEntity(preTrashFolderId: String? = null): FileEntity = FileEntity(
@@ -61,5 +65,9 @@ fun DriveFile.toEntity(preTrashFolderId: String? = null): FileEntity = FileEntit
     iconFileId = iconFileId,
     createdAt = createdAt,
     modifiedAt = modifiedAt,
-    addedAt = addedAt
+    addedAt = addedAt,
+    latitude = latitude,
+    longitude = longitude,
+    cameraModel = cameraModel,
+    sourceId = sourceId
 )

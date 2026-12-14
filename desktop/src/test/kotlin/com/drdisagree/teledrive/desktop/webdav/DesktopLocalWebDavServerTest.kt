@@ -1,21 +1,35 @@
 package com.drdisagree.teledrive.desktop.webdav
 
+import com.drdisagree.teledrive.core.crypto.CredentialCipher
+import com.drdisagree.teledrive.core.files.AppStoragePaths
 import com.drdisagree.teledrive.core.telegram.TelegramCredentials
+import com.drdisagree.teledrive.data.local.database.TeleDriveDatabase
 import com.drdisagree.teledrive.data.local.dao.FileDao
 import com.drdisagree.teledrive.data.local.dao.FolderDao
 import com.drdisagree.teledrive.data.local.entity.FileEntity
 import com.drdisagree.teledrive.data.local.entity.FolderEntity
+import com.drdisagree.teledrive.data.repository.EncryptedSourceCredentialStore
+import com.drdisagree.teledrive.data.repository.StorageSourceRepositoryImpl
 import com.drdisagree.teledrive.domain.model.BackupState
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
+import com.drdisagree.teledrive.domain.storage.StorageProviderRegistry
+import com.drdisagree.teledrive.providers.local.JvmLocalFileSystemBridge
+import com.drdisagree.teledrive.providers.local.LocalStorageProvider
+import androidx.room.Room
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import java.io.File
 import java.lang.reflect.Proxy
 import java.net.HttpURLConnection
 import java.net.Socket
 import java.net.URI
+import java.nio.file.Files
 import kotlin.io.path.createTempFile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -105,6 +119,87 @@ class DesktopLocalWebDavServerTest {
         } finally {
             server.stop()
             assertFalse(server.state.value.running)
+        }
+    }
+
+    @Test
+    fun `multi-source mode exposes connected local source and supports MKCOL PUT GET DELETE`() = runBlocking {
+        val tempRoot = Files.createTempDirectory("arzhiva-dav-multi").toFile()
+        val db = Room.databaseBuilder<TeleDriveDatabase>(name = File(tempRoot, "dav.db").absolutePath)
+            .setDriver(BundledSQLiteDriver())
+            .setQueryCoroutineContext(Dispatchers.IO)
+            .build()
+        val externalRoot = File(tempRoot, "external").apply { mkdirs() }
+        val storagePaths = object : AppStoragePaths {
+            override val filesDir = File(tempRoot, "files").apply { mkdirs() }
+            override val cacheDir = File(tempRoot, "cache").apply { mkdirs() }
+            override val externalCacheDir: File? = null
+            override val externalStorageRoot = externalRoot
+        }
+        val cipher = object : CredentialCipher {
+            override fun encrypt(plaintext: ByteArray) = plaintext
+            override fun decrypt(ciphertext: ByteArray) = ciphertext
+        }
+        val registry = StorageProviderRegistry(listOf(LocalStorageProvider(JvmLocalFileSystemBridge(storagePaths))))
+        val sourceRepo = StorageSourceRepositoryImpl(
+            sourceDao = db.storageSourceDao(),
+            contentLocationDao = db.contentLocationDao(),
+            ftsDao = db.unifiedSearchFtsDao(),
+            providerRegistry = registry,
+            credentialStore = EncryptedSourceCredentialStore(cipher, storagePaths),
+            storagePaths = storagePaths
+        )
+        sourceRepo.ensureLocalSource()
+
+        val server = DesktopLocalWebDavServer(
+            fileDao = fakeFileDao(emptyList()),
+            folderDao = fakeFolderDao(emptyList()),
+            settingsRepository = FakeSettingsRepository(UserPreferences()),
+            storageSourceRepository = sourceRepo,
+            providerRegistry = registry
+        )
+        assertTrue(server.start(port = 18552))
+        val baseUrl = server.state.value.endpointUrl!!
+        val basePath = URI(baseUrl).rawPath
+
+        try {
+            val sourcesProp = Socket("127.0.0.1", 18552).use { sock ->
+                val out = sock.getOutputStream()
+                out.write("PROPFIND ${basePath}sources/ HTTP/1.1\r\nHost: 127.0.0.1:18552\r\nDepth: 1\r\nConnection: close\r\n\r\n".toByteArray())
+                out.flush()
+                sock.getInputStream().bufferedReader().readText()
+            }
+            assertTrue(sourcesProp.contains("207"))
+            assertTrue(sourcesProp.contains("This Device"))
+
+            val mkcol = Socket("127.0.0.1", 18552).use { sock ->
+                val out = sock.getOutputStream()
+                out.write("MKCOL ${basePath}sources/local%3Adevice/davfolder HTTP/1.1\r\nHost: 127.0.0.1:18552\r\nConnection: close\r\n\r\n".toByteArray())
+                out.flush()
+                sock.getInputStream().bufferedReader().readText()
+            }
+            assertTrue(mkcol.startsWith("HTTP/1.1 201"))
+            assertTrue(File(externalRoot, "davfolder").isDirectory)
+
+            val put = URI("${baseUrl}sources/local%3Adevice/davfolder/note.txt").toURL().openConnection() as HttpURLConnection
+            put.requestMethod = "PUT"
+            put.doOutput = true
+            put.outputStream.use { it.write("webdav-rw-ok".toByteArray()) }
+            assertEquals(201, put.responseCode)
+
+            val get = URI("${baseUrl}sources/local%3Adevice/davfolder/note.txt").toURL().openConnection() as HttpURLConnection
+            get.requestMethod = "GET"
+            assertEquals(200, get.responseCode)
+            assertEquals("webdav-rw-ok", get.inputStream.bufferedReader().readText())
+
+            val del = URI("${baseUrl}sources/local%3Adevice/davfolder/note.txt").toURL().openConnection() as HttpURLConnection
+            del.requestMethod = "DELETE"
+            assertEquals(204, del.responseCode)
+            assertFalse(File(externalRoot, "davfolder/note.txt").exists())
+        } finally {
+            server.stop()
+            db.close()
+            tempRoot.deleteRecursively()
         }
     }
 

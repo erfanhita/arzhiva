@@ -2,6 +2,7 @@ package com.drdisagree.teledrive.domain.insights
 
 import com.drdisagree.teledrive.core.transfer.FileParts
 import com.drdisagree.teledrive.domain.model.DriveFile
+import com.drdisagree.teledrive.domain.storage.StorageProviderType
 
 /**
  * Storage health & deduplication analyzer adapted from `caamer20/Telegram-Drive`
@@ -61,5 +62,33 @@ object StorageInsightsAnalyzer {
             duplicateGroups = groups,
             reclaimableDuplicateBytes = groups.sumOf { it.reclaimableBytes }
         )
+    }
+
+    /**
+     * Groups indexed content locations by SHA-256 across all sources to distinguish
+     * redundant copies within one source from verified mirrors residing on both
+     * local device storage and at least one remote/cloud vault.
+     */
+    fun analyzeCrossSourceMirrors(records: List<CrossSourceLocationRecord>): List<CrossSourceMirrorGroup> {
+        if (records.isEmpty()) return emptyList()
+        return records
+            .filter { it.sha256.isNotBlank() }
+            .groupBy { it.sha256.lowercase() }
+            .mapNotNull { (sha, grouped) ->
+                val localEntries = grouped.filter { it.sourceType == StorageProviderType.LOCAL }
+                val remoteEntries = grouped.filter { it.sourceType != StorageProviderType.LOCAL }
+                if (localEntries.isEmpty() || remoteEntries.isEmpty()) return@mapNotNull null
+                val size = grouped.maxOf { it.sizeBytes.coerceAtLeast(0L) }
+                CrossSourceMirrorGroup(
+                    sha256 = sha,
+                    displayName = localEntries.first().displayName,
+                    sizeBytes = size,
+                    localLocationIds = localEntries.map { it.locationId },
+                    localPaths = localEntries.mapNotNull { it.localPath?.takeIf(String::isNotBlank) }.distinct(),
+                    cloudSourceNames = remoteEntries.map { it.sourceName }.distinct(),
+                    reclaimableLocalBytes = size * localEntries.size
+                )
+            }
+            .sortedByDescending { it.reclaimableLocalBytes }
     }
 }

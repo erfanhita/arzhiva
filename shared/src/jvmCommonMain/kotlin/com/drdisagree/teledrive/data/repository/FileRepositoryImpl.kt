@@ -123,11 +123,19 @@ class FileRepositoryImpl(
         return if (mediaParts.size == parts.size) mediaParts else null
     }
 
-    override suspend fun resolveImportFolder(relativePath: String, parentId: String?): String? =
+    override suspend fun resolveImportFolder(
+        relativePath: String,
+        parentId: String?,
+        targetChatId: Long?
+    ): String? =
         if (relativePath.isBlank()) {
             parentId
         } else {
-            folderPathResolver.resolveOrCreate(relativePath, startParentId = parentId)
+            folderPathResolver.resolveOrCreate(
+                path = relativePath,
+                startParentId = parentId,
+                chatId = targetChatId
+            )
         }
 
     override suspend fun sweepImportOrphans() {
@@ -319,11 +327,15 @@ class FileRepositoryImpl(
             folderDao.observeHidden(chatId).map { list -> list.map { it.toDomain() } }
         }
 
-    override suspend fun folderNamesIn(parentId: String?): List<String> =
-        folderDao.namesIn(parentId, activeChannel.id())
+    override suspend fun folderNamesIn(parentId: String?, targetChatId: Long?): List<String> =
+        folderDao.namesIn(parentId, targetChatId ?: activeChannel.id())
 
-    override suspend fun fileIdsNamed(folderId: String?, name: String): List<String> =
-        fileDao.idsNamedInFolder(folderId, name, activeChannel.id())
+    override suspend fun fileIdsNamed(
+        folderId: String?,
+        name: String,
+        targetChatId: Long?
+    ): List<String> =
+        fileDao.idsNamedInFolder(folderId, name, targetChatId ?: activeChannel.id())
 
     override suspend fun createFolder(parentId: String?, name: String): AppResult<DriveFolder> {
         val sanitized = FileNameUtils.sanitize(name)
@@ -609,25 +621,27 @@ class FileRepositoryImpl(
     override suspend fun importLocalFile(
         localPath: String,
         folderId: String?,
-        displayName: String?
+        displayName: String?,
+        targetChatId: Long?
     ): AppResult<DriveFile> {
+        val chatId = targetChatId ?: activeChannel.id()
         val source = File(localPath)
         if (!source.exists() || !source.isFile) return AppResult.Failure(AppError.NotFound)
-        fileDao.byLocalPath(localPath, activeChannel.id())?.takeIf { it.trashedAt == null }?.let {
+        fileDao.byLocalPath(localPath, chatId)?.takeIf { it.trashedAt == null }?.let {
             if (it.messageId == null || holdsSameContent(it, source)) {
                 return AppResult.Success(it.toDomain())
             }
             fileDao.setLocalPath(it.id, null)
         }
-        reviveTrashedCopy(localPath) { folderId }?.let { return AppResult.Success(it) }
+        reviveTrashedCopy(localPath, chatId) { folderId }?.let { return AppResult.Success(it) }
 
-        val name = fileDao.freeNameIn(folderId, displayName ?: source.name)
+        val name = fileDao.freeNameIn(folderId, displayName ?: source.name, chatId = chatId)
         val mime = MimeTypes.fromFileName(name)
         val now = System.currentTimeMillis()
-        val capturedAt = mediaMetadataExtractor.extract(source, mime).capturedAt
+        val media = mediaMetadataExtractor.extract(source, mime)
         val entity = FileEntity(
             id = UUID.randomUUID().toString(),
-            chatId = activeChannel.id(),
+            chatId = chatId,
             folderId = folderId,
             name = name,
             sizeBytes = source.length(),
@@ -639,9 +653,16 @@ class FileRepositoryImpl(
             remoteFileId = null,
             remoteUniqueId = null,
             backupState = BackupState.NONE,
-            createdAt = capturedAt ?: source.lastModified().takeIf { it > 0 } ?: now,
+            width = media.width,
+            height = media.height,
+            durationMs = media.durationMs,
+            createdAt = media.capturedAt ?: source.lastModified().takeIf { it > 0 } ?: now,
             modifiedAt = source.lastModified().takeIf { it > 0 } ?: now,
-            addedAt = now
+            addedAt = now,
+            latitude = media.latitude,
+            longitude = media.longitude,
+            cameraModel = media.cameraModel,
+            sourceId = chatId?.let { "tg:$it" }
         )
         fileDao.upsert(entity)
         return AppResult.Success(entity.toDomain())
@@ -756,16 +777,17 @@ class FileRepositoryImpl(
         return Markdown.plain(firstLine).take(NOTE_TITLE_LIMIT)
     }
 
-    override suspend fun findDuplicate(localPath: String): DriveFile? {
+    override suspend fun findDuplicate(localPath: String, targetChatId: Long?): DriveFile? {
         val source = File(localPath)
         if (!source.exists() || !source.isFile) return null
+        val chatId = targetChatId ?: activeChannel.id()
 
         // Rows without a remote copy do not count, so an interrupted upload can be retried.
-        fileDao.byLocalPath(source.absolutePath, activeChannel.id())
+        fileDao.byLocalPath(source.absolutePath, chatId)
             ?.takeIf { it.trashedAt == null && it.messageId != null && holdsSameContent(it, source) }
             ?.let { return it.toDomain() }
 
-        val candidates = fileDao.liveMatchesBySize(source.length(), activeChannel.id())
+        val candidates = fileDao.liveMatchesBySize(source.length(), chatId)
         if (candidates.isEmpty()) return null
 
         val localHash = Hashing.sha256(source) ?: return null
@@ -780,15 +802,17 @@ class FileRepositoryImpl(
 
     override suspend fun reviveTrashedCopy(
         localPath: String,
+        targetChatId: Long?,
         folderId: suspend () -> String?
     ): DriveFile? {
         val source = File(localPath)
         if (!source.exists() || !source.isFile) return null
+        val chatId = targetChatId ?: activeChannel.id()
 
         val candidates = fileDao.trashedMatches(
             source.name,
             source.length(),
-            activeChannel.id()
+            chatId
         )
         if (candidates.isEmpty()) return null
 

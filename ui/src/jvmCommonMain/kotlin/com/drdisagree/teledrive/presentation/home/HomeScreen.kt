@@ -1,15 +1,32 @@
 package com.drdisagree.teledrive.presentation.home
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import com.drdisagree.teledrive.presentation.designsystem.icons.ArzhivaIcons as Icons
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.Add
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.CleaningServices
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.CloudQueue
+import com.drdisagree.teledrive.presentation.designsystem.icons.filled.FolderOpen
 import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.Devices
 import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.Lock
 import com.drdisagree.teledrive.presentation.designsystem.icons.outlined.Search
@@ -28,7 +45,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -38,30 +60,44 @@ import com.drdisagree.teledrive.core.telegram.ConnectionHealth
 import com.drdisagree.teledrive.core.telegram.TelegramConnectionState
 import com.drdisagree.teledrive.domain.model.BackupHold
 import com.drdisagree.teledrive.domain.model.FileCategory
+import com.drdisagree.teledrive.domain.storage.StorageProviderType
+import com.drdisagree.teledrive.domain.storage.StorageSource
+import com.drdisagree.teledrive.presentation.channels.AddSourceDialog
 import com.drdisagree.teledrive.presentation.collection.CollectionType
 import com.drdisagree.teledrive.presentation.common.CollectSnackbarMessages
+import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.common.add
+import com.drdisagree.teledrive.presentation.common.resolve
+import com.drdisagree.teledrive.presentation.components.dialog.BlockingProgressDialog
 import com.drdisagree.teledrive.presentation.components.menu.BottomBarSnackbarHost
 import com.drdisagree.teledrive.presentation.components.dialog.ConfirmDialog
+import com.drdisagree.teledrive.presentation.components.dialog.UploadReviewDialog
 import com.drdisagree.teledrive.presentation.components.status.ConnectionIndicator
 import com.drdisagree.teledrive.presentation.components.status.LocalConnectionHealth
 import com.drdisagree.teledrive.presentation.components.menu.DriveAvatarSwitcher
 import com.drdisagree.teledrive.presentation.components.status.PermissionWarningCard
 import com.drdisagree.teledrive.presentation.components.dialog.RenameDialog
 import com.drdisagree.teledrive.presentation.designsystem.LocalArzhivaPalette
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaBadgeChip
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaBrandMark
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaGlassIconButton
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaGlassSurface
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaGlassVariant
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaInlineBanner
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaPrimaryButton
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaSectionHeader
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaSecondaryButton
+import com.drdisagree.teledrive.presentation.designsystem.ArzhivaSpacing
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaTone
 import com.drdisagree.teledrive.presentation.designsystem.ArzhivaTopBar
+import com.drdisagree.teledrive.presentation.designsystem.arzhivaPressScale
+import com.drdisagree.teledrive.domain.storage.DeviceFileCategory
 import com.drdisagree.teledrive.presentation.files.MyDataFilter
 import com.drdisagree.teledrive.presentation.navigation.LocalBottomBarInset
 import com.drdisagree.teledrive.presentation.platform.picker.FileDropArea
-import com.drdisagree.teledrive.presentation.platform.picker.LocalFolderPicker
-import com.drdisagree.teledrive.presentation.platform.picker.LocalMultiFilePicker
+import com.drdisagree.teledrive.presentation.platform.system.LocalDeleteConsentLauncher
 import com.drdisagree.teledrive.presentation.platform.system.LocalPermissionRequester
 import com.drdisagree.teledrive.presentation.platform.system.LocalPlatformCapabilities
-import com.drdisagree.teledrive.presentation.platform.picker.PickResult
 import com.drdisagree.teledrive.presentation.preview.PreviewSequence
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.app_name
@@ -112,6 +148,10 @@ fun HomeScreen(
     onOpenGallery: () -> Unit = {},
     onOpenCollection: (CollectionType) -> Unit = {},
     onOpenTrash: () -> Unit = {},
+    onOpenSource: (String) -> Unit = {},
+    onOpenDeviceCategory: (DeviceFileCategory) -> Unit = { onOpenSource("local:device") },
+    onOpenNearby: () -> Unit = {},
+    onConnectTelegram: () -> Unit = {},
     viewModel: HomeViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -120,26 +160,68 @@ fun HomeScreen(
     val pendingSync by viewModel.pendingSync.collectAsStateWithLifecycle()
     val driveCount by viewModel.driveCount.collectAsStateWithLifecycle()
     val lockedFiles by viewModel.lockedFilesPrompt.collectAsStateWithLifecycle()
+    val reclaimableBytes by viewModel.reclaimableBytes.collectAsStateWithLifecycle()
 
     var showCreateFolder by remember { mutableStateOf(false) }
+    var showAddCloud by remember { mutableStateOf(false) }
     var confirmCancelBackup by remember { mutableStateOf<String?>(null) }
+    var confirmFreeSpace by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val permissionRequester = LocalPermissionRequester.current
+    val deleteConsentLauncher = LocalDeleteConsentLauncher.current
     val capabilities = LocalPlatformCapabilities.current
     val palette = LocalArzhivaPalette.current
 
-    val filePicker = LocalMultiFilePicker.current
-    val folderPicker = LocalFolderPicker.current
-    val onPickUploads: () -> Unit = {
-        filePicker.pick { refs ->
-            if (refs.isNotEmpty()) viewModel.importAndUpload(refs)
+    LaunchedEffect(Unit) {
+        viewModel.deleteConsentRequests.collect { request ->
+            deleteConsentLauncher.launch(request) { granted ->
+                if (granted) viewModel.freeUpBackedUpSpace()
+            }
         }
     }
-    val onPickUploadFolder: () -> Unit = {
-        folderPicker.pick { result ->
-            if (result is PickResult.Picked) viewModel.importAndUpload(listOf(result.path))
-        }
+
+    val openMyDeviceForUpload: (DeviceFileCategory) -> Unit = { category ->
+        onOpenDeviceCategory(category)
+    }
+    val onOpenMyDeviceFiles: () -> Unit = {
+        openMyDeviceForUpload(DeviceFileCategory.FOLDERS)
+    }
+    val onOpenMyDevicePhotos: () -> Unit = {
+        openMyDeviceForUpload(DeviceFileCategory.PHOTOS)
+    }
+
+    val uploadReview by viewModel.uploadReview.collectAsStateWithLifecycle()
+    uploadReview?.let { review ->
+        UploadReviewDialog(
+            state = review,
+            onConfirm = viewModel::confirmPendingUpload,
+            onDismiss = viewModel::dismissUploadReview,
+            onDeleteAfterUploadChange = viewModel::setUploadDeleteAfterUpload
+        )
+    }
+
+    if (confirmFreeSpace) {
+        ConfirmDialog(
+            title = "Free ${Formatters.bytes(reclaimableBytes)} on this device?",
+            message = "Files verified in your Telegram drive will be removed from device storage only. Cloud copies remain safe.",
+            confirmLabel = "Free Space",
+            destructive = true,
+            onConfirm = {
+                confirmFreeSpace = false
+                viewModel.freeUpBackedUpSpace()
+            },
+            onDismiss = { confirmFreeSpace = false }
+        )
+    }
+
+    val working by viewModel.working.collectAsStateWithLifecycle()
+    working?.let {
+        BlockingProgressDialog(
+            message = it.resolve(),
+            cancelLabel = "Cancel & Clean Up",
+            onCancel = viewModel::cancelActiveImportAndCleanup
+        )
     }
 
     if (lockedFiles > 0) {
@@ -167,6 +249,21 @@ fun HomeScreen(
         )
     }
 
+    if (showAddCloud) {
+        AddSourceDialog(
+            onConnectTelegram = {
+                showAddCloud = false
+                onConnectTelegram()
+            },
+            onTestConnection = viewModel::testSourceConnection,
+            onSave = { source, secret ->
+                showAddCloud = false
+                viewModel.addOrUpdateSource(source, secret)
+            },
+            onDismiss = { showAddCloud = false }
+        )
+    }
+
     if (showCreateFolder) {
         RenameDialog(
             title = stringResource(Res.string.files_new_folder),
@@ -190,16 +287,22 @@ fun HomeScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val connectionHealth = LocalConnectionHealth.current
-    val status = rememberConnectionStatus(
-        offline = state.offline,
-        connection = state.connection,
-        known = !state.loading,
-        unreachable = connectionHealth == ConnectionHealth.UNREACHABLE,
-        claimFirstConnect = viewModel::claimFirstConnect
-    )
+    val status = if (state.isTelegramConfigured) {
+        rememberConnectionStatus(
+            offline = state.offline,
+            connection = state.connection,
+            known = !state.loading,
+            unreachable = connectionHealth == ConnectionHealth.UNREACHABLE,
+            claimFirstConnect = viewModel::claimFirstConnect
+        )
+    } else null
     CollectSnackbarMessages(viewModel.messages, snackbarHostState)
 
     val subtitle = when {
+        !state.isTelegramConfigured -> {
+            val count = state.sources.size.coerceAtLeast(1)
+            "Local Workspace · $count ${if (count == 1) "source" else "sources"}"
+        }
         status != null -> stringResource(status.labelRes)
         state.rebuilding -> "Syncing your drive…"
         state.totalFiles == 0 -> "Ready"
@@ -216,16 +319,36 @@ fun HomeScreen(
                 subtitle = subtitle,
                 leading = {
                     val channel = state.activeChannel
+                    val openCloudsLabel = stringResource(Res.string.home_open_drives)
                     if (channel != null) {
                         DriveAvatarSwitcher(
                             channel = channel,
                             canCycle = driveCount > 1,
                             onCycle = viewModel::cycleDrive,
-                            size = 38.dp,
-                            contentDescription = stringResource(Res.string.home_open_drives)
+                            onClick = onOpenChannels,
+                            size = 42.dp,
+                            contentDescription = openCloudsLabel
                         )
                     } else {
-                        ArzhivaBrandMark(size = 38.dp)
+                        val brandInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .arzhivaPressScale(brandInteraction)
+                                .clip(CircleShape)
+                                .background(palette.glassFillTop)
+                                .border(1.dp, palette.glassSpecularRim, CircleShape)
+                                .clickable(
+                                    interactionSource = brandInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = onOpenChannels
+                                )
+                                .semantics { this.contentDescription = openCloudsLabel }
+                        ) {
+                            ArzhivaBrandMark(size = 34.dp)
+                        }
                     }
                 },
                 actions = {
@@ -252,7 +375,7 @@ fun HomeScreen(
         }
     ) { innerPadding ->
         FileDropArea(
-            onDropped = viewModel::importAndUpload,
+            onDropped = viewModel::requestUploadReview,
             modifier = Modifier.fillMaxSize()
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -324,10 +447,33 @@ fun HomeScreen(
                     item(key = "quick-actions") {
                         CommandActionBar(
                             isWide = isWide,
-                            onUploadFiles = onPickUploads,
-                            onUploadFolder = onPickUploadFolder,
+                            onUploadFiles = onOpenMyDeviceFiles,
+                            onUploadFolder = onOpenMyDevicePhotos,
                             onNewNote = onNewNote,
                             onOpenMyData = onOpenMyData
+                        )
+                    }
+
+                    if (reclaimableBytes > 0L) {
+                        item(key = "free-device-space") {
+                            ArzhivaInlineBanner(
+                                title = "${Formatters.bytes(reclaimableBytes)} ready to free from device",
+                                subtitle = "Already backed up & verified in cloud — remove local copies safely.",
+                                icon = Icons.Filled.CleaningServices,
+                                tone = ArzhivaTone.TEAL,
+                                actionLabel = "Free Space",
+                                onAction = { confirmFreeSpace = true }
+                            )
+                        }
+                    }
+
+                    item(key = "sources-hub") {
+                        HomeSourcesHubCard(
+                            sources = state.sources,
+                            onOpenSource = onOpenSource,
+                            onAddCloud = { showAddCloud = true },
+                            onOpenSourcesManager = onOpenChannels,
+                            onOpenNearby = onOpenNearby
                         )
                     }
 
@@ -355,7 +501,7 @@ fun HomeScreen(
                                             loading = state.loading,
                                             onOpenFile = onOpenFile,
                                             onOpenMyData = onOpenMyData,
-                                            onUploadNow = onPickUploads
+                                            onUploadNow = onOpenMyDeviceFiles
                                         )
                                     }
                                 }
@@ -409,7 +555,7 @@ fun HomeScreen(
                                     loading = state.loading,
                                     onOpenFile = onOpenFile,
                                     onOpenMyData = onOpenMyData,
-                                    onUploadNow = onPickUploads
+                                    onUploadNow = onOpenMyDeviceFiles
                                 )
                             }
                         }
@@ -503,3 +649,173 @@ internal fun rememberConnectionStatus(
 }
 
 private const val RECOVERED_VISIBLE_MS = 2_000L
+
+@Composable
+private fun HomeSourcesHubCard(
+    sources: List<StorageSource>,
+    onOpenSource: (String) -> Unit,
+    onAddCloud: () -> Unit,
+    onOpenSourcesManager: () -> Unit,
+    onOpenNearby: () -> Unit
+) {
+    val palette = LocalArzhivaPalette.current
+    ArzhivaGlassSurface(
+        variant = ArzhivaGlassVariant.FROSTED,
+        shape = RoundedCornerShape(ArzhivaSpacing.RadiusCard),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ArzhivaSectionHeader(
+                title = "My Clouds & Drives",
+                trailing = {
+                    ArzhivaSecondaryButton(
+                        text = "Manage",
+                        icon = Icons.Outlined.Storage,
+                        onClick = onOpenSourcesManager
+                    )
+                }
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val effectiveSources = sources.ifEmpty {
+                    listOf(
+                        StorageSource(
+                            id = "local:device",
+                            type = StorageProviderType.LOCAL,
+                            displayName = "This Device"
+                        )
+                    )
+                }
+                items(effectiveSources, key = { it.id }) { source ->
+                    ArzhivaGlassSurface(
+                        variant = ArzhivaGlassVariant.ELEVATED,
+                        shape = RoundedCornerShape(14.dp),
+                        onClick = { onOpenSource(source.id) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.accentSubtle),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (source.type == StorageProviderType.LOCAL) {
+                                        Icons.Filled.FolderOpen
+                                    } else {
+                                        Icons.Filled.CloudQueue
+                                    },
+                                    contentDescription = null,
+                                    tint = palette.accentPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = source.displayName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.inkPrimary
+                                )
+                                Text(
+                                    text = source.type.displayName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.inkSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "__home_add_cloud__") {
+                    ArzhivaGlassSurface(
+                        variant = ArzhivaGlassVariant.TINTED,
+                        shape = RoundedCornerShape(14.dp),
+                        onClick = onAddCloud
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.accentPrimary.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    tint = palette.accentPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Add Cloud",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.accentPrimary
+                                )
+                                Text(
+                                    text = "Telegram, S3, NAS",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.inkSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "__home_send_nearby__") {
+                    ArzhivaGlassSurface(
+                        variant = ArzhivaGlassVariant.ELEVATED,
+                        shape = RoundedCornerShape(14.dp),
+                        onClick = onOpenNearby
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.telemetryCobaltSubtle),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Devices,
+                                    contentDescription = null,
+                                    tint = palette.telemetryCobalt,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Send Nearby",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.inkPrimary
+                                )
+                                Text(
+                                    text = "Same Wi-Fi",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.inkSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

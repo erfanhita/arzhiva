@@ -101,6 +101,7 @@ import com.drdisagree.teledrive.presentation.components.menu.ActionMenu
 import com.drdisagree.teledrive.presentation.components.menu.BottomBarSnackbarHost
 import com.drdisagree.teledrive.presentation.components.collection.CollectionShortcuts
 import com.drdisagree.teledrive.presentation.components.dialog.ConfirmDialog
+import com.drdisagree.teledrive.presentation.components.dialog.DeleteChoiceDialog
 import com.drdisagree.teledrive.presentation.components.collection.DesktopSelectionRibbon
 import com.drdisagree.teledrive.presentation.components.scroll.FastScroller
 import com.drdisagree.teledrive.presentation.components.scroll.FastScrollerGutter
@@ -212,6 +213,8 @@ private fun DayHeaderRow(dayStartMillis: Long, modifier: Modifier = Modifier) {
 private fun GalleryTabSelector(
     selected: GalleryTab,
     onSelect: (GalleryTab) -> Unit,
+    exifGeoOnly: Boolean = false,
+    onToggleExifGeoOnly: () -> Unit = {},
     onOpenFiles: (() -> Unit)? = null
 ) {
     Row(
@@ -234,6 +237,13 @@ private fun GalleryTabSelector(
                 label = stringResource(tab.labelRes),
                 selected = tab == selected,
                 onClick = { onSelect(tab) }
+            )
+        }
+        if (selected != GalleryTab.ALBUMS) {
+            ArzhivaFilterChip(
+                label = "Geo / Camera",
+                selected = exifGeoOnly,
+                onClick = onToggleExifGeoOnly
             )
         }
     }
@@ -364,14 +374,15 @@ fun GalleryScreen(
     }
 
     if (confirmTrash) {
-        ConfirmDialog(
+        DeleteChoiceDialog(
             title = stringResource(Res.string.common_confirm_trash_count_title, state.selection.size),
-            message = stringResource(Res.string.common_restore_trash_emptied),
-            confirmLabel = stringResource(Res.string.common_move_trash),
-            destructive = true,
-            onConfirm = {
+            onMoveToTrash = {
                 confirmTrash = false
                 viewModel.trashSelected()
+            },
+            onDeletePermanently = {
+                confirmTrash = false
+                viewModel.deleteSelectedPermanently()
             },
             onDismiss = { confirmTrash = false }
         )
@@ -487,14 +498,15 @@ fun GalleryScreen(
         )
     }
     albumTrashId?.let { id ->
-        ConfirmDialog(
+        DeleteChoiceDialog(
             title = stringResource(Res.string.common_confirm_trash_count_title, 1),
-            message = stringResource(Res.string.common_restore_trash_emptied),
-            confirmLabel = stringResource(Res.string.common_move_trash),
-            destructive = true,
-            onConfirm = {
+            onMoveToTrash = {
                 albumTrashId = null
                 viewModel.trashAlbum(id)
+            },
+            onDeletePermanently = {
+                albumTrashId = null
+                viewModel.deleteAlbumPermanently(id)
             },
             onDismiss = { albumTrashId = null }
         )
@@ -657,6 +669,8 @@ fun GalleryScreen(
                             GalleryTabSelector(
                                 selected = state.tab,
                                 onSelect = viewModel::setTab,
+                                exifGeoOnly = state.exifGeoOnly,
+                                onToggleExifGeoOnly = viewModel::toggleExifGeoOnly,
                                 onOpenFiles = onOpenFiles
                             )
                         }

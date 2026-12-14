@@ -1,4 +1,7 @@
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
 import java.net.URI
+import javax.imageio.ImageIO
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -50,6 +53,9 @@ dependencies {
     implementation(libs.cmp.material3)
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.coil.compose)
+    implementation(libs.coil.svg)
+    implementation(libs.pdfbox)
+    implementation(libs.commons.imaging)
     implementation(libs.telephoto.zoomable)
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.core)
@@ -289,7 +295,10 @@ val ciBuild = providers.gradleProperty("ciBuild").isPresent
 compose.desktop {
     application {
         mainClass = "com.drdisagree.teledrive.desktop.MainKt"
-        jvmArgs("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED")
+        jvmArgs(
+            "--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED",
+            "-Xmx2048m"
+        )
         providers.gradleProperty("desktopJavaHome").orNull?.let { javaHome = it }
 
         nativeDistributions {
@@ -305,7 +314,9 @@ compose.desktop {
                 "jdk.accessibility",
                 "jdk.crypto.ec",
                 "jdk.httpserver",
-                "jdk.unsupported"
+                "jdk.unsupported",
+                "java.xml",
+                "java.security.jgss"
             )
             vendor = "ARZHIVA"
             licenseFile.set(rootProject.file("LICENSE"))
@@ -370,7 +381,9 @@ val packageDebUser = tasks.register("packageDebUser") {
     val jpackage = javaHome?.let { File(it, "bin/jpackage") }
         ?: File(System.getProperty("java.home"), "bin/jpackage")
     val debFile = destDir.map { it.file("arzhiva_${debVersion}_amd64.deb") }
+    val iconFile = project.file("icons/Arzhiva.png")
     inputs.dir(appImage)
+    inputs.file(iconFile)
     outputs.file(debFile)
     doLast {
         providers.exec {
@@ -381,6 +394,7 @@ val packageDebUser = tasks.register("packageDebUser") {
                 "--name", "Arzhiva",
                 "--app-version", debVersion,
                 "--vendor", "ARZHIVA",
+                "--icon", iconFile.absolutePath,
                 "--linux-package-name", "arzhiva",
                 "--linux-package-deps", DEB_DEPENDS,
                 "--linux-shortcut",
@@ -396,13 +410,53 @@ val packageDebUser = tasks.register("packageDebUser") {
         providers.exec {
             commandLine("dpkg-deb", "-R", debFile.get().asFile.absolutePath, work.absolutePath)
         }.result.get()
-        File(work, "opt/arzhiva/lib/arzhiva-Arzhiva.desktop").takeIf { it.isFile }?.let { desktopFile ->
-            val lines = desktopFile.readLines().filterNot {
-                it.startsWith("StartupWMClass=") || it.startsWith("Name=")
-            }.toMutableList()
-            lines.add("Name=ARZHIVA")
-            lines.add("StartupWMClass=Arzhiva")
-            desktopFile.writeText(lines.joinToString("\n") + "\n")
+        iconFile.copyTo(File(work, "opt/arzhiva/lib/Arzhiva.png"), overwrite = true)
+        val sourceImage = ImageIO.read(iconFile)
+        listOf(48, 128, 256, 512).forEach { size ->
+            val targetIcon = File(work, "usr/share/icons/hicolor/${size}x${size}/apps/arzhiva.png")
+            targetIcon.parentFile?.mkdirs()
+            if (size == 512 && sourceImage.width == 512 && sourceImage.height == 512) {
+                iconFile.copyTo(targetIcon, overwrite = true)
+            } else {
+                val scaled = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+                val g = scaled.createGraphics()
+                g.setRenderingHint(
+                    RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BICUBIC
+                )
+                g.setRenderingHint(
+                    RenderingHints.KEY_RENDERING,
+                    RenderingHints.VALUE_RENDER_QUALITY
+                )
+                g.setRenderingHint(
+                    RenderingHints.KEY_ANTIALIASING,
+                    RenderingHints.VALUE_ANTIALIAS_ON
+                )
+                g.drawImage(sourceImage, 0, 0, size, size, null)
+                g.dispose()
+                ImageIO.write(scaled, "png", targetIcon)
+            }
+        }
+        val cleanDesktopEntry = """
+            [Desktop Entry]
+            Type=Application
+            Version=1.5
+            Name=ARZHIVA
+            GenericName=Personal Cloud & File Hub
+            Comment=Manage local files, cloud drives, and nearby sharing
+            Exec=/opt/arzhiva/bin/Arzhiva %u
+            Icon=/opt/arzhiva/lib/Arzhiva.png
+            Terminal=false
+            Categories=Network;FileTransfer;Utility;
+            MimeType=x-scheme-handler/arzhiva;
+            StartupNotify=true
+            StartupWMClass=Arzhiva
+        """.trimIndent() + "\n"
+        File(work, "opt/arzhiva/lib/arzhiva-Arzhiva.desktop").delete()
+        File(work, "opt/arzhiva/lib/arzhiva.desktop").writeText(cleanDesktopEntry)
+        File(work, "usr/share/applications/arzhiva.desktop").apply {
+            parentFile?.mkdirs()
+            writeText(cleanDesktopEntry)
         }
         File(work, "DEBIAN/postinst").apply {
             writeText(ROBUST_POSTINST)
@@ -424,14 +478,10 @@ val ROBUST_POSTINST = """#!/bin/sh
 set -e
 case "${'$'}1" in
     configure)
-        desktop=/opt/arzhiva/lib/arzhiva-Arzhiva.desktop
-        if [ ! -f "${'$'}desktop" ]; then exit 0; fi
-        if xdg-desktop-menu install "${'$'}desktop" 2>/dev/null; then
-            :
-        else
-            mkdir -p /usr/share/applications
-            cp "${'$'}desktop" /usr/share/applications/arzhiva.desktop
-        fi
+        # Clean up legacy jpackage desktop ID that could retain cached Java Duke icon in GNOME Shell.
+        rm -f /usr/share/applications/arzhiva-Arzhiva.desktop
+        gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
+        update-desktop-database /usr/share/applications 2>/dev/null || true
         ;;
     abort-upgrade|abort-remove|abort-deconfigure)
         ;;
@@ -448,8 +498,9 @@ val ROBUST_POSTRM = """#!/bin/sh
 set -e
 case "${'$'}1" in
     remove|purge)
-        rm -f /usr/share/applications/arzhiva.desktop
-        xdg-desktop-menu uninstall /opt/arzhiva/lib/arzhiva-Arzhiva.desktop 2>/dev/null || true
+        rm -f /usr/share/applications/arzhiva-Arzhiva.desktop
+        gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
+        update-desktop-database /usr/share/applications 2>/dev/null || true
         ;;
     upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
         ;;

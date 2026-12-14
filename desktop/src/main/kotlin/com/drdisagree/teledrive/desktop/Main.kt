@@ -24,14 +24,20 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.key.Keyer
 import coil3.request.Options
 import coil3.request.crossfade
+import coil3.svg.SvgDecoder
 import com.drdisagree.teledrive.core.common.SafeLog
 import com.drdisagree.teledrive.core.files.AppStoragePaths
 import com.drdisagree.teledrive.core.files.PendingShare
 import com.drdisagree.teledrive.core.logging.DebugLogController
+import com.drdisagree.teledrive.core.media.LocalEntryThumbnailModel
+import com.drdisagree.teledrive.presentation.media.LocalThumbnailFetcherFactory
 import com.drdisagree.teledrive.presentation.media.ThumbnailFetcherFactory
 import com.drdisagree.teledrive.core.media.ThumbnailModel
 import com.drdisagree.teledrive.core.media.ThumbnailStore
 import com.drdisagree.teledrive.core.media.thumbnailCacheKey
+import com.drdisagree.teledrive.presentation.preview.PlatformImageTranscoder
+import com.drdisagree.teledrive.presentation.preview.PlatformPdfRenderer
+import com.drdisagree.teledrive.presentation.preview.PlatformVideoThumbnailer
 import com.drdisagree.teledrive.desktop.di.desktopModule
 import com.drdisagree.teledrive.desktop.resources.Res
 import com.drdisagree.teledrive.desktop.resources.Res as DesktopRes
@@ -85,7 +91,8 @@ fun main(args: Array<String>) {
     }
     val storagePaths = getKoin().get<AppStoragePaths>()
     val instanceSignal = InstanceSignal(storagePaths.filesDir)
-    if (!SingleInstanceLock(storagePaths.filesDir).acquire()) {
+    val singleInstanceLock = SingleInstanceLock(storagePaths.filesDir)
+    if (!singleInstanceLock.acquire()) {
         if (!instanceSignal.requestShow()) {
             JOptionPane.showMessageDialog(
                 null,
@@ -96,6 +103,7 @@ fun main(args: Array<String>) {
         }
         exitProcess(0)
     }
+    Runtime.getRuntime().addShutdownHook(Thread { singleInstanceLock.release() })
     val settingsRepository = getKoin().get<SettingsRepository>()
     val startHidden = DesktopAutoStart.BACKGROUND_ARG in args && runBlocking {
         settingsRepository.preferences.first().let { it.onboardingComplete && it.autoBackupEnabled }
@@ -197,9 +205,21 @@ fun main(args: Array<String>) {
             setSingletonImageLoaderFactory { context ->
                 ImageLoader.Builder(context)
                     .components {
+                        add(SvgDecoder.Factory())
                         add(ThumbnailFetcherFactory(getKoin().get<ThumbnailStore>()))
                         add(Keyer<ThumbnailModel> { data, _: Options ->
                             thumbnailCacheKey(data.fileId)
+                        })
+                        add(
+                            LocalThumbnailFetcherFactory(
+                                imageTranscoder = getKoin().get<PlatformImageTranscoder>(),
+                                pdfRenderer = getKoin().get<PlatformPdfRenderer>(),
+                                videoThumbnailer = getKoin().get<PlatformVideoThumbnailer>(),
+                                allowRawVideoDecode = false
+                            )
+                        )
+                        add(Keyer<LocalEntryThumbnailModel> { data, _: Options ->
+                            "local:${data.path}:${data.modifiedAt}"
                         })
                     }
                     .crossfade(true)

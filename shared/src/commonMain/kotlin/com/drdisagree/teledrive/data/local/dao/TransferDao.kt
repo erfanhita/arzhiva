@@ -105,6 +105,9 @@ interface TransferDao {
     @Query("SELECT EXISTS(SELECT 1 FROM transfers WHERE state = 'QUEUED' AND type = :type)")
     suspend fun hasQueued(type: TransferType): Boolean
 
+    @Query("SELECT EXISTS(SELECT 1 FROM transfers WHERE state IN ('QUEUED', 'RUNNING'))")
+    suspend fun hasActiveTransfers(): Boolean
+
     @Query("SELECT COUNT(*) FROM transfers WHERE state IN ('QUEUED', 'RUNNING')")
     fun observeActiveCount(): Flow<Int>
 
@@ -116,6 +119,9 @@ interface TransferDao {
 
     @Query("UPDATE transfers SET localPath = :localPath WHERE id = :id")
     suspend fun setLocalPath(id: String, localPath: String?)
+
+    @Query("UPDATE transfers SET deleteAfterUpload = :deleteAfterUpload WHERE id = :id")
+    suspend fun setDeleteAfterUpload(id: String, deleteAfterUpload: Boolean)
 
     @Query("UPDATE transfers SET stage = :stage, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setStage(id: String, stage: TransferStage?, updatedAt: Long)
@@ -153,6 +159,9 @@ interface TransferDao {
 
     @Query("DELETE FROM transfers WHERE state IN ('COMPLETED', 'CANCELLED')")
     suspend fun clearFinished()
+
+    @Query("DELETE FROM transfers WHERE state IN ('CANCELLED', 'FAILED')")
+    suspend fun deleteCancelledAndFailed(): Int
 
     @Query(
         """UPDATE transfers SET state = 'PAUSED', updatedAt = :now

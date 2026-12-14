@@ -12,6 +12,7 @@ data class TransferTask(
     val errorMessage: String?,
     val speedBytesPerSecond: Long,
     val stage: TransferStage? = null,
+    val deleteAfterUpload: Boolean = false,
     val createdAt: Long,
     val updatedAt: Long,
     val completedAt: Long?

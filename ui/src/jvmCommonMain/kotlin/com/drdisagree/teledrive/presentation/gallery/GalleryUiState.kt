@@ -8,6 +8,7 @@ import com.drdisagree.teledrive.presentation.components.collection.SelectionCapa
 
 data class GalleryUiState(
     val tab: GalleryTab = GalleryTab.ALL,
+    val exifGeoOnly: Boolean = false,
     val albums: List<MediaAlbum> = emptyList(),
     val albumTitle: String? = null,
     val viewMode: ViewMode = ViewMode.GRID,

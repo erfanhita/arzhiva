@@ -92,6 +92,8 @@ import com.drdisagree.teledrive.resources.player_unmute
 import java.awt.Point
 import java.awt.Toolkit
 import java.awt.image.BufferedImage
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.swing.SwingUtilities
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
@@ -111,6 +113,7 @@ fun DesktopMediaPlayer(
     onControlsVisibilityChange: (Boolean) -> Unit = {}
 ) {
     val factory = VlcPlayback.factory ?: return
+    val disposed = remember { AtomicBoolean(false) }
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
     var playing by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
@@ -125,11 +128,28 @@ fun DesktopMediaPlayer(
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
 
+    val surfaceHandle = remember {
+        if (!isAudio) {
+            createComposeVideoSurface { nextFrame ->
+                if (!disposed.get()) frame = nextFrame
+            }
+        } else {
+            null
+        }
+    }
+
     val player = remember {
         factory.mediaPlayers().newEmbeddedMediaPlayer().apply {
-            if (!isAudio) videoSurface().set(composeVideoSurface { frame = it })
+            surfaceHandle?.let { videoSurface().set(it.videoSurface) }
+            val dispatchState: (() -> Unit) -> Unit = { update ->
+                if (!disposed.get()) {
+                    SwingUtilities.invokeLater {
+                        if (!disposed.get()) update()
+                    }
+                }
+            }
             events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
-                override fun playing(mediaPlayer: MediaPlayer) {
+                override fun playing(mediaPlayer: MediaPlayer) = dispatchState {
                     playing = true
                     finished = false
                     buffering = false
@@ -140,32 +160,32 @@ fun DesktopMediaPlayer(
                     mediaPlayer: MediaPlayer,
                     type: TrackType,
                     id: Int
-                ) {
+                ) = dispatchState {
                     trackTick++
                 }
 
-                override fun paused(mediaPlayer: MediaPlayer) {
+                override fun paused(mediaPlayer: MediaPlayer) = dispatchState {
                     playing = false
                 }
 
-                override fun finished(mediaPlayer: MediaPlayer) {
+                override fun finished(mediaPlayer: MediaPlayer) = dispatchState {
                     playing = false
                     finished = true
                 }
 
-                override fun buffering(mediaPlayer: MediaPlayer, newCache: Float) {
+                override fun buffering(mediaPlayer: MediaPlayer, newCache: Float) = dispatchState {
                     buffering = newCache < 100f
                 }
 
-                override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) {
+                override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) = dispatchState {
                     timeMs = newTime
                 }
 
-                override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) {
+                override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) = dispatchState {
                     durationMs = newLength
                 }
 
-                override fun error(mediaPlayer: MediaPlayer) {
+                override fun error(mediaPlayer: MediaPlayer) = dispatchState {
                     playing = false
                     finished = true
                     buffering = false
@@ -183,9 +203,14 @@ fun DesktopMediaPlayer(
     DisposableEffect(mrl) {
         player.media().play(mrl)
         onDispose {
-            runCatching {
-                player.controls().stop()
-                player.release()
+            disposed.set(true)
+            frame = null
+            surfaceHandle?.close()
+            VlcPlayback.releaseExecutor.execute {
+                runCatching {
+                    player.controls().stop()
+                    player.release()
+                }
             }
             fullscreenController?.let { controller ->
                 if (controller.isFullscreen()) controller.toggle()

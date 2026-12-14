@@ -5,6 +5,9 @@ interface FileImporter {
 
     fun import(reference: String): ImportedFile?
 
+    /** Non-destructive metadata lookup (display name, byte size) used for upload confirmation without copying. */
+    fun inspect(reference: String): Pair<String, Long>? = null
+
     /** A folder yields one entry per file inside it; anything else yields the reference itself. */
     fun expand(reference: String): List<ImportSource>
 

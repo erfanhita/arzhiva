@@ -2,7 +2,10 @@ package com.drdisagree.teledrive.desktop.media.player
 
 import com.drdisagree.teledrive.core.common.SafeLog
 import com.sun.jna.NativeLibrary
+import com.sun.jna.Platform
 import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import uk.co.caprica.vlcj.binding.support.runtime.RuntimeUtil
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
@@ -21,8 +24,14 @@ object VlcPlayback {
 
     val available: Boolean get() = factory != null
 
+    /** Serializes libVLC stop/release calls off the AWT/Compose EDT so closing a video cannot freeze UI. */
+    internal val releaseExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "arzhiva-vlc-release").apply { isDaemon = true }
+    }
+
     private fun createFactory(): MediaPlayerFactory {
         val bundle = bundled()
+        val args = libVlcArgs()
         return if (bundle != null) {
             bundle.plugins?.let { setPluginPath(it) }
             NativeLibrary.addSearchPath(
@@ -33,9 +42,9 @@ object VlcPlayback {
                 RuntimeUtil.getLibVlcCoreLibraryName(),
                 bundle.libraries.absolutePath
             )
-            MediaPlayerFactory(null as NativeDiscovery?, LIBVLC_ARGS)
+            MediaPlayerFactory(null as NativeDiscovery?, args)
         } else {
-            MediaPlayerFactory(NativeDiscovery(), LIBVLC_ARGS)
+            MediaPlayerFactory(NativeDiscovery(), args)
         }
     }
 
@@ -62,7 +71,13 @@ object VlcPlayback {
             .onFailure { SafeLog.w(TAG, "Could not point libVLC at the bundled plugins") }
     }
 
-    private val LIBVLC_ARGS = listOf("--no-video-title-show", "--quiet")
+    private fun libVlcArgs(): List<String> = buildList {
+        add("--no-video-title-show")
+        add("--quiet")
+        // Software decode into RV32 CallbackVideoSurface avoids Linux VAAPI/VDPAU hybrid-GPU probe stalls.
+        if (Platform.isLinux()) add("--avcodec-hw=none")
+    }
+
     private const val PLUGIN_ENV_NAME = "VLC_PLUGIN_PATH"
     private const val TAG = "VlcPlayback"
 }

@@ -153,11 +153,13 @@ dependencies {
     }
 
     implementation(libs.coil.compose)
+    implementation(libs.coil.svg)
     implementation(libs.coil.video)
     implementation(libs.telephoto.zoomable.coil)
 
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.documentfile)
+    implementation(libs.simple.storage)
     implementation(libs.androidx.exifinterface)
     implementation(libs.tdlib)
 

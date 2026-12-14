@@ -26,6 +26,8 @@ kotlin {
             dependsOn(commonMain.get())
             dependencies {
                 implementation(libs.zip4j)
+                implementation(libs.commons.compress)
+                implementation(libs.xz)
             }
         }
         named("androidMain") {
@@ -63,6 +65,7 @@ kotlin {
                 api(libs.koin.compose.viewmodel)
                 api(libs.androidx.paging.compose)
                 api(libs.coil.compose)
+                api(libs.coil.svg)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.zxing.core)
             }

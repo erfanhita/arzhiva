@@ -4,9 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.dispatchers.DispatcherProvider
+import com.drdisagree.teledrive.core.files.DeleteConsentRequest
 import com.drdisagree.teledrive.core.files.FileImporter
+import com.drdisagree.teledrive.core.files.SpaceCleanupScheduler
+import com.drdisagree.teledrive.core.files.UploadPreflightScanner
 import com.drdisagree.teledrive.core.network.NetworkMonitor
 import com.drdisagree.teledrive.core.network.NetworkStatus
 import com.drdisagree.teledrive.presentation.permissions.PermissionChecker
@@ -28,13 +32,16 @@ import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
 import com.drdisagree.teledrive.domain.repository.FileRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
+import com.drdisagree.teledrive.domain.repository.StorageSourceRepository
 import com.drdisagree.teledrive.domain.repository.SyncRepository
 import com.drdisagree.teledrive.domain.repository.TelegramAuthRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
+import com.drdisagree.teledrive.domain.storage.StorageSource
 import com.drdisagree.teledrive.domain.usecase.ObserveStorageInsightsUseCase
 import com.drdisagree.teledrive.presentation.common.UiText
 import com.drdisagree.teledrive.presentation.common.toUiText
+import com.drdisagree.teledrive.presentation.components.dialog.UploadReviewUiState
 import com.drdisagree.teledrive.presentation.files.MyDataFilter
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.files_import_duplicates
@@ -56,8 +63,12 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,7 +84,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
@@ -92,7 +105,9 @@ class HomeViewModel(
     private val fileImporter: FileImporter,
     private val trashRepository: TrashRepository,
     observeStorageInsights: ObserveStorageInsightsUseCase,
-    dispatchers: DispatcherProvider
+    dispatchers: DispatcherProvider,
+    private val storageSourceRepository: StorageSourceRepository? = null,
+    private val spaceCleanupScheduler: SpaceCleanupScheduler? = null
 ) : ViewModel() {
 
     private val missingPermissions = MutableStateFlow(permissionChecker.missingCritical())
@@ -127,6 +142,9 @@ class HomeViewModel(
 
     private val activeDrive: Flow<DriveChannel?> = channelRepository.observeActiveChannel()
 
+    private val enabledSources: Flow<List<StorageSource>> =
+        storageSourceRepository?.observeEnabledSources() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
     val driveCount: StateFlow<Int> = channelRepository.observeChannels()
         .map { it.size }
         .distinctUntilChanged()
@@ -134,6 +152,13 @@ class HomeViewModel(
 
     val storageInsights: StateFlow<StorageInsights> = observeStorageInsights()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StorageInsights())
+
+    val reclaimableBytes: StateFlow<Long> = fileRepository.observeReclaimableBytes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
+    private val _deleteConsentRequests =
+        MutableSharedFlow<DeleteConsentRequest>(extraBufferCapacity = 1)
+    val deleteConsentRequests: SharedFlow<DeleteConsentRequest> = _deleteConsentRequests.asSharedFlow()
 
     fun cycleDrive(direction: Int) {
         viewModelScope.launch {
@@ -173,7 +198,7 @@ class HomeViewModel(
     ) { totals, slices, lastBackupAt -> Triple(totals, slices, lastBackupAt) }
 
     val uiState: StateFlow<HomeUiState> = combine(
-        countsAndStorage,
+        combine(countsAndStorage, enabledSources) { a, b -> a to b },
         fileRepository.observeRecent(12),
         fileRepository.observeFavoriteFolders(),
         transferRepository.observeActiveCount(),
@@ -203,10 +228,11 @@ class HomeViewModel(
                 prefs.showArchivedFiles,
                 prefs.showHiddenFiles,
                 prefs.showRecentFiles,
-                BackupGate.hold(prefs, network, charging)
+                BackupGate.hold(prefs, network, charging),
+                prefs.onboardingComplete
             )
         }
-    ) { countsWithStorage, recents, favorites, activeTransfers, misc ->
+    ) { (countsWithStorage, sources), recents, favorites, activeTransfers, misc ->
         val (counts, storage, lastBackupAt) = countsWithStorage
         val (syncing, session, connection, network, missing, drive) = misc
         val appLockEnabled = misc.appLockEnabled
@@ -238,7 +264,9 @@ class HomeViewModel(
             showRecentSection = misc.showRecentSection,
             activeTransferCount = activeTransfers,
             offlineBytes = counts.offlineBytes,
-            backupHold = misc.backupHold
+            backupHold = misc.backupHold,
+            sources = sources,
+            isTelegramConfigured = misc.isTelegramConfigured || drive != null
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
@@ -381,66 +409,243 @@ class HomeViewModel(
         }
     }
 
+    fun deletePermanently(file: DriveFile) {
+        viewModelScope.launch {
+            val result = withContext(NonCancellable) {
+                trashRepository.deleteFilesPermanently(listOf(file.id))
+            }
+            _messages.tryEmit(
+                if (result is AppResult.Failure) result.error.toUiText()
+                else UiText.Plain("Deleted ${file.name} from app & Telegram")
+            )
+        }
+    }
+
+    fun freeUpBackedUpSpace() {
+        if (!fileRepository.needsLocalCopyConsent() && spaceCleanupScheduler != null) {
+            spaceCleanupScheduler.freeUpSpace()
+            _messages.tryEmit(UiText.Plain("Freeing backed-up local files from this device…"))
+            return
+        }
+        viewModelScope.launch {
+            when (val result = fileRepository.freeUpSpace()) {
+                is AppResult.Success -> {
+                    val consent = result.value.consentRequest
+                    if (consent != null) {
+                        _deleteConsentRequests.tryEmit(consent)
+                    } else {
+                        _messages.tryEmit(
+                            UiText.Plain("Freed ${result.value.deletedCount} local file(s)")
+                        )
+                    }
+                }
+                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+            }
+        }
+    }
+
     private val importScope = CoroutineScope(SupervisorJob() + dispatchers.io)
+
+    private val _uploadReview = MutableStateFlow<UploadReviewUiState?>(null)
+    val uploadReview: StateFlow<UploadReviewUiState?> = _uploadReview.asStateFlow()
+
+    private val _working = MutableStateFlow<UiText?>(null)
+    val working: StateFlow<UiText?> = _working.asStateFlow()
+
+    private var pendingUploadUris: List<String>? = null
+    private var pendingDeleteAfterUpload: Boolean = false
+    private var preflightJob: Job? = null
+    private var activeImportJob: Job? = null
 
     override fun onCleared() {
         super.onCleared()
         importScope.cancel()
     }
 
-    fun importAndUpload(uris: List<String>) {
+    fun requestUploadReview(uris: List<String>) {
         if (uris.isEmpty()) return
-        importScope.launch {
-            _messages.tryEmit(UiText.Resource(Res.string.files_import_preparing))
-            val sources = uris.flatMap { uri -> fileImporter.expand(uri) }
+        preflightJob?.cancel()
+        val destName = uiState.value.activeChannel?.displayName ?: "Telegram Cloud"
+        pendingUploadUris = uris
+        pendingDeleteAfterUpload = false
+        _uploadReview.value = UploadReviewUiState(
+            destinationName = destName,
+            actionLabel = "Start Upload",
+            scanning = true,
+            allowDeleteAfterUpload = true,
+            deleteAfterUpload = false
+        )
+        preflightJob = viewModelScope.launch {
+            val summary = UploadPreflightScanner.scanLocalReferences(
+                references = uris,
+                destinationName = destName,
+                fileImporter = fileImporter,
+                includeHidden = false,
+                onProgress = { files, bytes ->
+                    _uploadReview.update { it?.copy(scannedFiles = files, scannedBytes = bytes) }
+                }
+            )
+            _uploadReview.update {
+                it?.copy(
+                    scanning = false,
+                    scannedFiles = summary.totalFiles,
+                    scannedBytes = summary.totalBytes,
+                    summary = summary
+                )
+            }
+        }
+    }
+
+    fun setUploadDeleteAfterUpload(deleteAfterUpload: Boolean) {
+        pendingDeleteAfterUpload = deleteAfterUpload
+        _uploadReview.update {
+            it?.copy(
+                deleteAfterUpload = deleteAfterUpload,
+                actionLabel = if (deleteAfterUpload) "Move Files" else "Start Upload"
+            )
+        }
+    }
+
+    fun dismissUploadReview() {
+        preflightJob?.cancel()
+        preflightJob = null
+        pendingUploadUris = null
+        pendingDeleteAfterUpload = false
+        _uploadReview.value = null
+    }
+
+    fun confirmPendingUpload() {
+        val uris = pendingUploadUris ?: return
+        val deleteAfterUpload = pendingDeleteAfterUpload
+        preflightJob?.cancel()
+        preflightJob = null
+        pendingUploadUris = null
+        pendingDeleteAfterUpload = false
+        _uploadReview.value = null
+        importAndUpload(uris, deleteAfterUpload = deleteAfterUpload)
+    }
+
+    fun cancelActiveImportAndCleanup() {
+        activeImportJob?.cancel()
+        activeImportJob = null
+        _working.value = null
+        viewModelScope.launch {
+            val res = transferRepository.cancelAllAndCleanup()
+            val detail = if (res.cancelledTransfers > 0) {
+                "Upload cancelled & cleaned up (${res.cancelledTransfers} stopped)"
+            } else {
+                "Upload cancelled & cleaned up"
+            }
+            _messages.tryEmit(UiText.Plain(detail))
+        }
+    }
+
+    fun importAndUpload(uris: List<String>, deleteAfterUpload: Boolean = false) {
+        if (uris.isEmpty()) return
+        activeImportJob?.cancel()
+        activeImportJob = importScope.launch {
+            val sources = uris.flatMap { uri ->
+                currentCoroutineContext().ensureActive()
+                fileImporter.expand(uri)
+            }
+            val showBlocking = sources.size >= 15
+            if (showBlocking) {
+                _working.value = UiText.Plain("Preparing ${sources.size} files for upload…")
+            } else {
+                _messages.tryEmit(UiText.Resource(Res.string.files_import_preparing))
+            }
             var imported = 0
             var restored = 0
             var duplicates = 0
             var failed = 0
-            for (source in sources) {
-                val destination = fileRepository.resolveImportFolder(source.relativeFolder, null)
-                val file = fileImporter.import(source.reference)
-                if (file == null) {
-                    failed++
-                    continue
-                }
-                val existing = fileRepository.findDuplicate(file.path)
-                if (existing != null && existing.folderId == destination) {
-                    duplicates++
-                    fileImporter.discard(file)
-                    continue
-                }
-                when (val result = fileRepository.importLocalFile(file.path, destination, file.name)) {
-                    is AppResult.Success -> if (result.value.hasRemoteCopy) {
-                        restored++
-                    } else {
-                        transferRepository.enqueueUpload(result.value.id)
-                        imported++
+            try {
+                for ((index, source) in sources.withIndex()) {
+                    currentCoroutineContext().ensureActive()
+                    if (showBlocking && index > 0 && index % 50 == 0) {
+                        _working.value = UiText.Plain("Preparing $index / ${sources.size} files…")
                     }
-                    is AppResult.Failure -> {
-                        fileImporter.discard(file)
+                    val destination = fileRepository.resolveImportFolder(source.relativeFolder, null)
+                    val file = fileImporter.import(source.reference)
+                    if (file == null) {
                         failed++
+                        continue
+                    }
+                    val existing = fileRepository.findDuplicate(file.path)
+                    if (existing != null && existing.folderId == destination) {
+                        duplicates++
+                        fileImporter.discard(file)
+                        if (deleteAfterUpload && existing.hasRemoteCopy && existing.localPath != null) {
+                            when (val del = fileRepository.deleteLocalCopy(listOf(existing.id))) {
+                                is AppResult.Success -> del.value.consentRequest?.let {
+                                    _deleteConsentRequests.tryEmit(it)
+                                }
+                                is AppResult.Failure -> Unit
+                            }
+                        }
+                        continue
+                    }
+                    when (val result = fileRepository.importLocalFile(file.path, destination, file.name)) {
+                        is AppResult.Success -> if (result.value.hasRemoteCopy) {
+                            restored++
+                            if (deleteAfterUpload && result.value.localPath != null) {
+                                when (val del = fileRepository.deleteLocalCopy(listOf(result.value.id))) {
+                                    is AppResult.Success -> del.value.consentRequest?.let {
+                                        _deleteConsentRequests.tryEmit(it)
+                                    }
+                                    is AppResult.Failure -> Unit
+                                }
+                            }
+                        } else {
+                            if (deleteAfterUpload) {
+                                transferRepository.enqueueMoveUpload(result.value.id)
+                            } else {
+                                transferRepository.enqueueUpload(result.value.id)
+                            }
+                            imported++
+                        }
+                        is AppResult.Failure -> {
+                            fileImporter.discard(file)
+                            failed++
+                        }
                     }
                 }
-            }
-            if (imported + restored + duplicates + failed > 0) {
-                val summary = when {
-                    imported == 0 && restored == 0 && duplicates > 0 ->
-                        UiText.Resource(Res.string.files_import_duplicates, duplicates)
-                    imported > 0 && duplicates > 0 ->
-                        UiText.Resource(Res.string.files_import_uploading_duplicates, imported, duplicates)
-                    imported == 0 && restored > 0 && failed == 0 ->
-                        UiText.Resource(Res.string.files_import_restored, restored)
-                    imported == 0 && restored == 0 ->
-                        UiText.Resource(Res.string.files_import_failed)
-                    restored > 0 && failed == 0 ->
-                        UiText.Resource(Res.string.files_import_uploading_restored, imported, restored)
-                    failed == 0 ->
-                        UiText.Resource(Res.string.files_import_uploading, imported)
-                    else ->
-                        UiText.Resource(Res.string.files_import_uploading_failed, imported, failed)
+                if (imported + restored + duplicates + failed > 0) {
+                    val summary = when {
+                        imported == 0 && restored == 0 && duplicates > 0 ->
+                            UiText.Resource(Res.string.files_import_duplicates, duplicates)
+                        imported > 0 && duplicates > 0 ->
+                            UiText.Resource(Res.string.files_import_uploading_duplicates, imported, duplicates)
+                        imported == 0 && restored > 0 && failed == 0 ->
+                            UiText.Resource(Res.string.files_import_restored, restored)
+                        imported == 0 && restored == 0 ->
+                            UiText.Resource(Res.string.files_import_failed)
+                        restored > 0 && failed == 0 ->
+                            UiText.Resource(Res.string.files_import_uploading_restored, imported, restored)
+                        failed == 0 ->
+                            UiText.Resource(Res.string.files_import_uploading, imported)
+                        else ->
+                            UiText.Resource(Res.string.files_import_uploading_failed, imported, failed)
+                    }
+                    _messages.tryEmit(summary)
                 }
-                _messages.tryEmit(summary)
+            } finally {
+                if (showBlocking) _working.value = null
+            }
+        }
+    }
+
+    suspend fun testSourceConnection(source: StorageSource, secret: String?): AppResult<Unit> {
+        val repo = storageSourceRepository
+            ?: return AppResult.Failure(AppError.UnsupportedOperation("Storage sources unavailable"))
+        return repo.testConnection(source, secret)
+    }
+
+    fun addOrUpdateSource(source: StorageSource, secret: String?) {
+        val repo = storageSourceRepository ?: return
+        viewModelScope.launch {
+            when (val res = repo.addOrUpdateSource(source, secret)) {
+                is AppResult.Success -> _messages.tryEmit(UiText.Plain("Connected ${source.displayName}"))
+                is AppResult.Failure -> _messages.tryEmit(res.error.toUiText())
             }
         }
     }

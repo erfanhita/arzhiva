@@ -1,10 +1,25 @@
 ARZHIVA
-Copyright 2026 Erfan Hita (https://github.com/erfanhita/arzhiva)
+Copyright (C) 2026 Erfan Hita (https://github.com/erfanhita/arzhiva)
 
+License:
+ARZHIVA (from v2.0.0 onward) is licensed under the GNU Affero General Public
+License, Version 3.0 (GNU AGPLv3). See the LICENSE file in the repository root
+for the full verbatim license text.
+
+Trademark & Brand Policy:
+The names "ARZHIVA" and "آرژیوا", the application identifier "com.arzhiva.app",
+and the ARZHIVA logos, icons, and brand marks remain the exclusive property of
+Erfan Hita and are NOT granted under the GNU AGPLv3 code license. You are free
+to fork, modify, and redistribute the source code in compliance with GNU AGPLv3,
+provided that unofficial or modified builds use a distinct name, application ID,
+and branding so users are not misled into believing they are official releases.
+
+Upstream Derivative Attribution (Apache License 2.0 Compliance):
 This product includes software derived from TeleDrive:
 - TeleDrive (https://github.com/Mahmud0808/TeleDrive)
   Copyright 2026 Mahmudul Hasan Khan
-  Licensed under the Apache License, Version 2.0
+  Originally licensed under the Apache License, Version 2.0
+  Full Apache 2.0 license text preserved in: THIRD_PARTY_LICENSES/APACHE-2.0.txt
 
 Key third-party open-source components used by ARZHIVA include:
 - TDLib (Telegram Database Library) — Boost Software License 1.0
@@ -13,4 +28,13 @@ Key third-party open-source components used by ARZHIVA include:
 - JetBrains Compose Multiplatform & AndroidX Jetpack (Room, WorkManager, Media3, Biometric) — Apache License 2.0
 - Koin — Apache License 2.0
 - Coil — Apache License 2.0
-- VLCJ — GPLv3 / LGPL runtime bindings
+- Ktor Client & CIO Server (3.4.4) — Apache License 2.0
+- LocalSend Protocol v2 wire conventions & UDP multicast discovery — Apache License 2.0
+- SimpleStorage (`com.anggrayudi:storage`) — Apache License 2.0
+- SMBJ (`com.hierynomus:smbj`) — Apache License 2.0
+- SSHJ (`com.hierynomus:sshj`) — Apache License 2.0
+- Apache Commons Compress (`org.apache.commons:commons-compress`) — Apache License 2.0
+- Apache Commons Imaging (`org.apache.commons:commons-imaging`) — Apache License 2.0
+- Apache PDFBox (`org.apache.pdfbox:pdfbox`) — Apache License 2.0
+- XZ for Java (`org.tukaani:xz`) — 0BSD / Public Domain
+- VLCJ — GNU GPLv3 runtime bindings

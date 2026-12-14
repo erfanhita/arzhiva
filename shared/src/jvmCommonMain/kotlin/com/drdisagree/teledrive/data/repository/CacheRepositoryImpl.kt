@@ -6,7 +6,9 @@ import com.drdisagree.teledrive.core.files.StorageInspector
 import com.drdisagree.teledrive.core.media.ThumbnailMemoryCache
 import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.data.local.dao.CacheDao
+import com.drdisagree.teledrive.data.local.dao.FileDao
 import com.drdisagree.teledrive.data.local.dao.ThumbnailDao
+import com.drdisagree.teledrive.data.local.dao.TransferDao
 import com.drdisagree.teledrive.data.local.entity.CacheEntryEntity
 import com.drdisagree.teledrive.data.local.entity.CacheEntryType
 import com.drdisagree.teledrive.domain.repository.CacheRepository
@@ -21,7 +23,9 @@ class CacheRepositoryImpl(
     private val cacheDao: CacheDao,
     private val thumbnailDao: ThumbnailDao,
     private val storageInspector: StorageInspector,
-    private val thumbnailMemoryCache: ThumbnailMemoryCache
+    private val thumbnailMemoryCache: ThumbnailMemoryCache,
+    private val fileDao: FileDao? = null,
+    private val transferDao: TransferDao? = null
 ) : CacheRepository {
 
     private val stats = MutableStateFlow(CacheStats(0, 0, 0, 0, 0))
@@ -30,16 +34,23 @@ class CacheRepositoryImpl(
 
     override suspend fun refreshStats() {
         stats.value = CacheStats(
-            thumbnailBytes = thumbnailDao.totalSizeBytes(),
+            thumbnailBytes = thumbnailDao.totalSizeBytes() +
+                    storageInspector.directorySize(localVideoThumbnailDir()),
             previewBytes = cacheDao.sizeByType(CacheEntryType.PREVIEW),
             streamBytes = cacheDao.sizeByType(CacheEntryType.STREAM),
-            tempBytes = cacheDao.sizeByType(CacheEntryType.TEMP) + stagingSize() + partSize(),
+            tempBytes = cacheDao.sizeByType(CacheEntryType.TEMP) +
+                    stagingSize() +
+                    partSize() +
+                    uploadThumbnailSize() +
+                    crossImportsSize(),
             tdlibBytes = storageInspector.directorySize(tdlibFilesDir())
         )
     }
 
     override suspend fun clearThumbnails() {
         thumbnailDir().deleteRecursively()
+        localVideoThumbnailDir().deleteRecursively()
+        uploadThumbnailDir().deleteRecursively()
         thumbnailDao.deleteAll()
         thumbnailMemoryCache.clear()
         refreshStats()
@@ -58,6 +69,8 @@ class CacheRepositoryImpl(
         clearType(CacheEntryType.TEMP)
         stagingDir().deleteRecursively()
         assemblyDir().deleteRecursively()
+        uploadThumbnailDir().deleteRecursively()
+        clearUnreferencedCrossImports()
         refreshStats()
     }
 
@@ -74,7 +87,19 @@ class CacheRepositoryImpl(
     override suspend fun enforceLimit(maxBytes: Long) {
         refreshStats()
         var total = stats.value.totalBytes
-        if (total <= maxBytes) return
+        if (total <= maxBytes && stats.value.tdlibBytes <= tdlibCapFor(maxBytes)) return
+
+        uploadThumbnailDir().let { dir ->
+            if (dir.exists()) {
+                total -= storageInspector.directorySize(dir)
+                dir.deleteRecursively()
+            }
+        }
+        clearUnreferencedCrossImports()
+
+        if (total > maxBytes) {
+            total -= storageInspector.pruneOldestFirst(localVideoThumbnailDir(), total - maxBytes)
+        }
 
         while (total > maxBytes) {
             val victims = cacheDao.leastRecentlyUsed(32)
@@ -97,7 +122,29 @@ class CacheRepositoryImpl(
                 if (total <= maxBytes) break
             }
         }
+
+        if (total > maxBytes || stats.value.tdlibBytes > tdlibCapFor(maxBytes)) {
+            val active = runCatching { transferDao?.hasActiveTransfers() == true }.getOrDefault(false)
+            if (!active) {
+                runCatching { telegramClient.clearDownloadedFiles() }
+                    .onFailure { SafeLog.w(TAG, "Trimming TDLib cache failed", it) }
+            }
+        }
         refreshStats()
+    }
+
+    private fun tdlibCapFor(maxBytes: Long): Long =
+        maxOf(MIN_TDLIB_CACHE_BYTES, maxBytes / 2L)
+
+    private suspend fun clearUnreferencedCrossImports() {
+        val dir = crossImportsDir()
+        if (!dir.exists()) return
+        val referenced = runCatching { fileDao?.allLocalPaths()?.toSet() }.getOrNull().orEmpty()
+        dir.listFiles()?.forEach { child ->
+            if (child.isFile && child.absolutePath !in referenced) {
+                runCatching { child.delete() }
+            }
+        }
     }
 
     override suspend fun touchPreviewCache(path: String) {
@@ -137,6 +184,16 @@ class CacheRepositoryImpl(
 
     private fun thumbnailDir(): File = File(storagePaths.cacheDir, "thumbnails")
 
+    private fun localVideoThumbnailDir(): File = File(storagePaths.cacheDir, "local-video-thumbs")
+
+    private fun uploadThumbnailDir(): File = File(storagePaths.cacheDir, "upload-thumbs")
+
+    private fun uploadThumbnailSize(): Long = storageInspector.directorySize(uploadThumbnailDir())
+
+    private fun crossImportsDir(): File = File(storagePaths.cacheDir, "cross_imports")
+
+    private fun crossImportsSize(): Long = storageInspector.directorySize(crossImportsDir())
+
     private fun stagingDir(): File = File(storagePaths.cacheDir, "staging")
 
     private fun stagingSize(): Long = storageInspector.directorySize(stagingDir())
@@ -153,5 +210,6 @@ class CacheRepositoryImpl(
 
     private companion object {
         const val TAG = "CacheRepository"
+        const val MIN_TDLIB_CACHE_BYTES = 256L * 1024L * 1024L
     }
 }

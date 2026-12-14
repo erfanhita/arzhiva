@@ -18,6 +18,7 @@ import com.drdisagree.teledrive.domain.repository.TrashRepository
 import com.drdisagree.teledrive.domain.usecase.MakeAvailableOfflineUseCase
 import com.drdisagree.teledrive.presentation.navigation.Route
 import com.drdisagree.teledrive.presentation.preview.PreviewSequence
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class CollectionViewModel(
     savedStateHandle: SavedStateHandle,
@@ -184,6 +186,19 @@ class CollectionViewModel(
         viewModelScope.launch {
             if (ids.isNotEmpty()) trashRepository.moveFilesToTrash(ids)
             folderIds.forEach { trashRepository.moveFolderToTrash(it) }
+        }
+    }
+
+    fun deleteSelectedPermanently() {
+        val ids = _selection.value.toList()
+        val folderIds = _folderSelection.value.toList()
+        if (ids.isEmpty() && folderIds.isEmpty()) return
+        clearSelection()
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                if (ids.isNotEmpty()) trashRepository.deleteFilesPermanently(ids)
+                folderIds.forEach { trashRepository.deleteFolderPermanently(it) }
+            }
         }
     }
 }

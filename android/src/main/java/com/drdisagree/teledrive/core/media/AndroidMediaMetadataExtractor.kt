@@ -17,24 +17,49 @@ class AndroidMediaMetadataExtractor : MediaMetadataExtractor {
     private fun imageInfo(file: File): MediaInfo = runCatching {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, options)
+        val exifMeta = imageExifMeta(file)
         MediaInfo(
             width = options.outWidth.takeIf { it > 0 },
             height = options.outHeight.takeIf { it > 0 },
             durationMs = null,
-            capturedAt = imageCapturedAt(file)
+            capturedAt = exifMeta.capturedAt,
+            latitude = exifMeta.latitude,
+            longitude = exifMeta.longitude,
+            cameraModel = exifMeta.cameraModel
         )
     }.getOrDefault(MediaInfo(null, null, null))
 
-    private fun imageCapturedAt(file: File): Long? = runCatching {
+    private data class ExifMeta(
+        val capturedAt: Long?,
+        val latitude: Double?,
+        val longitude: Double?,
+        val cameraModel: String?
+    )
+
+    private fun imageExifMeta(file: File): ExifMeta = runCatching {
         val exif = ExifInterface(file)
-        CaptureTime.fromExif(
+        val captured = CaptureTime.fromExif(
             exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL),
             exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)
         ) ?: CaptureTime.fromExif(
             exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED),
             exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_DIGITIZED)
         )
-    }.getOrNull()
+        val latLong = exif.latLong
+        val make = exif.getAttribute(ExifInterface.TAG_MAKE)?.trim().orEmpty()
+        val model = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim().orEmpty()
+        val camera = when {
+            model.isBlank() -> make.takeIf { it.isNotBlank() }
+            make.isBlank() || model.startsWith(make, ignoreCase = true) -> model
+            else -> "$make $model"
+        }
+        ExifMeta(
+            capturedAt = captured,
+            latitude = latLong?.getOrNull(0),
+            longitude = latLong?.getOrNull(1),
+            cameraModel = camera
+        )
+    }.getOrDefault(ExifMeta(null, null, null, null))
 
     private fun videoInfo(file: File): MediaInfo = runCatching {
         val retriever = MediaMetadataRetriever()

@@ -324,7 +324,7 @@ class TransferExecutor(
                                 }
                             }
                         if (check == UploadCheck.VERIFIED) {
-                            releaseLocalCopy(transfer.type, entity, localPath, contentHash)
+                            releaseLocalCopy(transfer, entity, localPath, contentHash, uploadSize)
                         }
                         transferDao.setCompleted(transfer.id, System.currentTimeMillis())
                         outcome = TransferOutcome.Completed
@@ -350,6 +350,7 @@ class TransferExecutor(
             // Preserve staging across Pause / network drops so TDLib resumes the same encrypted
             // bytes without re-encrypting; delete only on completion, damage, or explicit cancel.
             if (cleanupStaging) deleteStaging(stagingFile)
+            clearUploadThumbnail(entity.id)
         }
     }
 
@@ -465,8 +466,15 @@ class TransferExecutor(
                                     telegramClient.deleteMessages(chatId, listOf(stale))
                                 }
                             }
+                            val verifiedHash = contentHash ?: event.contentHash
                             if (check == UploadCheck.VERIFIED) {
-                                releaseLocalCopy(transfer.type, entity, localPath, contentHash)
+                                releaseLocalCopy(
+                                    transfer,
+                                    entity,
+                                    localPath,
+                                    verifiedHash,
+                                    manifest.sizeBytes
+                                )
                             }
                             transferDao.setCompleted(transfer.id, System.currentTimeMillis())
                             outcome = TransferOutcome.Completed
@@ -494,6 +502,8 @@ class TransferExecutor(
                 retryAfterSeconds = e.retryAfterSeconds,
                 connectionUnavailable = e.code == CONNECTION_UNREACHABLE_CODE
             )
+        } finally {
+            clearUploadThumbnail(entity.id)
         }
     }
 
@@ -717,26 +727,30 @@ class TransferExecutor(
     }
 
     /**
-     * The user's own file only goes when the setting asks, it is not kept offline, and it still
-     * hashes to what was uploaded.
+     * Staged import copies always go after upload; the user's own file only goes when this transfer
+     * explicitly requested move-cleanup or auto-delete after backup is enabled, it is not kept
+     * offline, and its content still matches what was uploaded.
      */
     private suspend fun releaseLocalCopy(
-        type: TransferType,
+        transfer: TransferEntity,
         entity: FileEntity,
         localPath: String,
-        contentHash: String?
+        contentHash: String?,
+        expectedSizeBytes: Long
     ) {
         if (fileImporter.isStaged(localPath)) {
             File(localPath).delete()
             fileDao.setLocalPath(entity.id, null)
             return
         }
-        if (type != TransferType.BACKUP) return
-        if (!settingsRepository.preferences.first().deleteAfterUpload) return
+        val shouldDelete = transfer.deleteAfterUpload ||
+                (transfer.type == TransferType.BACKUP &&
+                        settingsRepository.preferences.first().deleteAfterUpload)
+        if (!shouldDelete) return
         if (fileDao.isKeptOffline(entity.id)) return
 
         val source = File(localPath)
-        if (!source.isFile || source.length() != entity.sizeBytes) return
+        if (!source.isFile || source.length() != expectedSizeBytes) return
         if (source.length() <= EAGER_HASH_LIMIT &&
             (contentHash == null || Hashing.sha256(source) != contentHash)
         ) {
@@ -744,6 +758,10 @@ class TransferExecutor(
         }
         val cleanup = localCopyDeleter.delete(listOf(localPath))
         if (cleanup.deletedCount > 0) fileDao.setLocalPath(entity.id, null)
+    }
+
+    private fun clearUploadThumbnail(fileId: String) {
+        runCatching { File(storagePaths.cacheDir, "upload-thumbs/$fileId.jpg").delete() }
     }
 
     private suspend fun verifySealed(

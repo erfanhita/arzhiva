@@ -2,18 +2,21 @@
 
 # ARZHIVA
 
-**Open-source, client-side encrypted personal cloud storage for Android, Windows, Linux, and macOS.**
+**Free, open-source file manager for Android, Windows, and Linux — encrypt and upload phone or PC files to unlimited Telegram cloud storage and safely free up device space.**
 
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-234E5E.svg)](LICENSE)
-[![Release v1.0.0](https://img.shields.io/github/v/release/erfanhita/arzhiva?color=6E5528)](https://github.com/erfanhita/arzhiva/releases/latest)
+**English** · [**فارسی (Persian)**](docs/README.fa.md)
+
+[![License: GNU AGPLv3](https://img.shields.io/badge/License-AGPLv3-234E5E.svg)](LICENSE)
+[![Release v2.0.0](https://img.shields.io/github/v/release/erfanhita/arzhiva?color=6E5528)](https://github.com/erfanhita/arzhiva/releases/latest)
 [![Kotlin Multiplatform](https://img.shields.io/badge/Kotlin-Multiplatform-7F52FF.svg)](https://kotlinlang.org/docs/multiplatform.html)
 [![Compose Multiplatform](https://img.shields.io/badge/UI-Compose_Multiplatform-4285F4.svg)](https://www.jetbrains.com/compose-multiplatform/)
 
-Turn private Telegram channels into a zero-knowledge encrypted cloud vault with `AES-256-GCM` chunks, offline Room SQLite search, `512 MiB` resumable splitting (`20+ GiB` files), local `WebDAV` mounting, and LAN/QR cross-device pairing.
+Running out of phone or laptop storage and tired of monthly cloud subscriptions?  
+ARZHIVA opens straight to your local device files with zero sign-up walls, lets you encrypt and upload photos, videos, and 20+ GiB files into unlimited Telegram cloud storage (or your own S3, WebDAV, SMB/NAS, and SFTP drives), reclaims local space safely in one tap, and transfers files over local Wi-Fi even while VPNs are turned on.
 
-If ARZHIVA is useful for your workflow or KMP architecture study, consider giving the repo a **Star**.
+If ARZHIVA helps your workflow or KMP architecture research, consider starring the repository.
 
-[Download Installers (`v1.0.0`)](#download-prebuilt-installers-v100) · [Setup Guide](#quick-start--telegram-api-setup) · [Architecture & ADRs](#architecture--adrs) · [Product Page](https://erfanhita.com/projects/arzhiva/)
+[Download (`v2.0.0`)](#download-prebuilt-installers-v200) · [What It Does](#what-arzhiva-does-for-you) · [Quick Start](#quick-start-in-3-steps) · [Security Model](#security--privacy-model) · [Architecture & ADRs](#architecture--adrs) · [Product Page](https://erfanhita.com/projects/arzhiva/)
 
 </div>
 
@@ -21,123 +24,128 @@ If ARZHIVA is useful for your workflow or KMP architecture study, consider givin
 
 ## Real Interface Showcase
 
-| Desktop Encrypted Vault (`1280×800`) | Storage Channels & Local WebDAV (`127.0.0.1:8551`) |
+| Desktop File Explorer & Encrypted Cloud (`1280×800`) | Clouds, Drives & Local WebDAV (`127.0.0.1:8551`) |
 | :---: | :---: |
 | ![ARZHIVA desktop file explorer and vault view](./docs/screenshots/arzhiva-desktop-vault.webp) | ![ARZHIVA desktop channels and WebDAV bridge](./docs/screenshots/arzhiva-desktop-files.webp) |
 
-| Android Vault Browser | Cross-Device LAN & QR Pairing |
+| Android File Manager & Cloud Browser | Cross-Device Wi-Fi & QR Pairing |
 | :---: | :---: |
 | ![ARZHIVA Android mobile file vault browser](./docs/screenshots/arzhiva-mobile-vault.webp) | ![ARZHIVA LAN Wi-Fi and QR pairing dialog](./docs/screenshots/arzhiva-ui-3.webp) |
 
 ---
 
-## Why ARZHIVA? (Comparison with Plain Telegram Storage)
+## What ARZHIVA Does for You
 
-| Capability | Plain Telegram Saved Messages | ARZHIVA (`v1.0.0`) |
-| :--- | :--- | :--- |
-| **Zero-Knowledge File & Filename Privacy** | Files & metadata sit readable on Telegram servers | `AES-256-GCM` encrypts bytes & metadata on device before upload |
-| **Large Media (> 2 GiB / 4 GiB limits)** | Fails above client single-file limit | Automatic `512 MiB` split & resume with `SHA-256` verification (`20+ GiB`) |
-| **Desktop File Explorer Integration** | Requires manual download inside chat | Built-in local WebDAV bridge (`127.0.0.1:8551`) for OS mounts |
-| **Offline Folder & Vault Browsing** | Needs active connection to inspect chats | Local Room SQLite catalog browsable offline |
-| **Shared Multi-OS Codebase** | Separate clients | `839` Kotlin files via Compose Multiplatform + `100` unit tests |
-
----
-
-## Download Prebuilt Installers (`v1.0.0`)
-
-Prebuilt signed packages are ready directly on [GitHub Releases](https://github.com/erfanhita/arzhiva/releases/latest) — no local build required:
-
-| Platform | Package Format | Direct Download (`v1.0.0`) |
-| :--- | :--- | :--- |
-| **Windows (x64)** | Windows Installer (`.msi`) | [`Arzhiva-1.0.0.msi`](https://github.com/erfanhita/arzhiva/releases/download/v1.0.0/Arzhiva-1.0.0.msi) |
-| **Linux (Universal)** | Portable AppImage (`.AppImage`) | [`Arzhiva-1.0.0-x86_64.AppImage`](https://github.com/erfanhita/arzhiva/releases/download/v1.0.0/Arzhiva-1.0.0-x86_64.AppImage) |
-| **Ubuntu / Debian** | Debian Package (`.deb`) | [`arzhiva_1.0.0_amd64.deb`](https://github.com/erfanhita/arzhiva/releases/download/v1.0.0/arzhiva_1.0.0_amd64.deb) |
-| **macOS** | Disk Image (`.dmg`) | [`Arzhiva-1.0.0.dmg`](https://github.com/erfanhita/arzhiva/releases/download/v1.0.0/Arzhiva-1.0.0.dmg) |
-| **Android (Modern Phones)** | Signed ARM64 APK | [`Arzhiva-1.0.0-arm64-v8a-release.apk`](https://github.com/erfanhita/arzhiva/releases/download/v1.0.0/Arzhiva-1.0.0-arm64-v8a-release.apk) |
-| **Android (Universal)** | Signed Universal APK | [`Arzhiva-1.0.0-universal-release.apk`](https://github.com/erfanhita/arzhiva/releases/download/v1.0.0/Arzhiva-1.0.0-universal-release.apk) |
+- **Unlimited Encrypted Telegram Cloud (Past the 2 GiB Limit):** Turn a private Telegram channel into free unlimited cloud storage. Client-side `AES-256-GCM` locks both file contents and filenames before upload, automatically splitting large files (`20+ GiB`) into resumable `512 MiB` chunks verified with `SHA-256`.
+- **Safe "Move to Cloud & Free Space":** Review exact file counts and sizes before uploading, then let ARZHIVA verify `SHA-256`-matched cloud mirrors so you can free up phone or laptop storage in one tap.
+- **Instant Local-First File Manager (No Telegram Required):** Opens directly to your phone or computer folders on first launch with one-tap categories (Photos, Videos, PDFs, Documents, Audio, Archives), inline thumbnails, and hidden system files filtered out by default.
+- **Phone-to-PC Wi-Fi Transfer That Works With VPNs On (`Send Nearby`):** Built-in **LocalSend v2** support sends files directly over local Wi-Fi with zero cloud uploads, binding to physical Wi-Fi interfaces so devices still discover each other while `v2ray`, `Clash`, `Hiddify`, or `WireGuard` tunnels are running.
+- **All Clouds & Home Drives in One Workspace:** Pair local folders and Telegram channels with **S3** (AWS, Cloudflare R2, Backblaze B2, ArvanCloud, MinIO), **WebDAV**, **SMB/NAS** network shares, and **SFTP** servers.
+- **Universal Previews, Offline Search & OS Mounting:** Search offline across every source (`FTS4`) with tags and file versioning; preview camera RAW, SVG, PSD, multi-page PDFs, Office documents, archives (`ZIP`/`7z`/`TAR`), SQLite DBs, and 70+ code formats; mount encrypted clouds via Desktop **Local WebDAV Server** (`127.0.0.1:8551`) or Android **Files** (`DocumentsProvider`).
 
 ---
 
-## Quick Start & Telegram API Setup
+## Comparison: Plain Telegram vs. ARZHIVA `v2.0.0`
 
-ARZHIVA uses a bring-your-own-keys (**BYOK**) setup ([ADR 0004](docs/adr/0004-local-env-telegram-api-credentials.md)). No shared middleware server sits between your device and Telegram, and API credentials are never embedded in the repository.
+| Capability | Plain Telegram Saved Messages | ARZHIVA `v2.0.0` |
+| :--- | :--- | :--- |
+| **File & Filename Privacy** | Files and filenames sit readable on Telegram servers | `AES-256-GCM` encrypts bytes & filenames on device before upload |
+| **Large Files (> 2 GiB / 4 GiB)** | Fails above single-message limit | Automatic `512 MiB` split, resume & `SHA-256` verification (`20+ GiB`) |
+| **Freeing Up Device Storage** | Manual upload, manual delete, high risk of losing files | Guided **Move to Cloud & Free Space** with `SHA-256` mirror check |
+| **Offline File Manager** | Needs active network & chat scrolling | Local-first file manager + offline `FTS4` search across 6 source types |
+| **Phone-to-PC Without Internet** | Uploads through internet servers | Direct **Send Nearby (LocalSend v2)** over Wi-Fi, bypassing VPN tunnels |
+| **OS File Explorer Mounting** | Must download manually inside chat | Local WebDAV bridge (`127.0.0.1:8551`) + Android `DocumentsProvider` |
 
-### 1. For End Users (Prebuilt Installers)
-1. Visit [my.telegram.org](https://my.telegram.org) and create an app under **API development tools** to get your `api_id` and `api_hash`.
-2. Launch ARZHIVA and enter your `api_id` + `api_hash` directly on the onboarding screen (with optional proxy support for restricted networks).
-3. Sign in with your Telegram account and pick or create a private target channel. Every upload is encrypted locally before leaving your device.
-4. *(Desktop WebDAV)* Enable the local WebDAV toggle inside ARZHIVA and mount `http://127.0.0.1:8551` in your OS file manager or media player.
+---
 
-### 2. For Developers (Building From Source)
+## Download Prebuilt Installers (`v2.0.0`)
+
+Prebuilt packages are published directly on [GitHub Releases](https://github.com/erfanhita/arzhiva/releases/latest):
+
+| Platform | Package Format | Direct Download (`v2.0.0`) | Notes |
+| :--- | :--- | :--- | :--- |
+| **Android (Modern Phones)** | Signed ARM64 APK (`~18.6 MiB`) | [`Arzhiva-2.0.0-arm64-v8a-release.apk`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0-arm64-v8a-release.apk) | Recommended for most Android phones |
+| **Android (Universal)** | Signed Universal APK | [`Arzhiva-2.0.0-universal-release.apk`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0-universal-release.apk) | Works on all Android CPU architectures |
+| **Windows (x64)** | Windows Installer (`.msi`) | [`Arzhiva-2.0.0.msi`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0.msi) | Includes bundled playback runtime |
+| **Linux (Universal)** | Portable AppImage | [`Arzhiva-2.0.0-x86_64.AppImage`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0-x86_64.AppImage) | Make executable (`chmod +x`) and run |
+| **Ubuntu / Debian** | Debian Package (`.deb`) | [`arzhiva_2.0.0_amd64.deb`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/arzhiva_2.0.0_amd64.deb) | Install via `sudo apt install ./arzhiva_2.0.0_amd64.deb` |
+| **macOS (Apple Silicon)** | Disk Image (`.dmg`) | [`Arzhiva-2.0.0.dmg`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0.dmg) | **Experimental / Unsigned** — built in CI, not yet tested on physical Mac hardware |
+
+---
+
+## Quick Start in 3 Steps
+
+1. **Install and browse immediately:** Install the Android, Windows, or Linux package and browse your device files right away with zero account registration.
+2. **Connect unlimited Telegram cloud or any drive (optional):** Open **Clouds & Drives** to attach S3, WebDAV, SMB/NAS, SFTP, or a private Telegram channel using your own free `api_id` and `api_hash` from [my.telegram.org](https://my.telegram.org) (BYOK — see [ADR 0004](docs/adr/0004-local-env-telegram-api-credentials.md)).
+3. **Upload, free up space, or send over Wi-Fi:** Use **Move to Cloud** to back up and reclaim phone/PC storage, **Send Nearby** for direct Wi-Fi sharing, or turn on **Local WebDAV Server** (`127.0.0.1:8551`) on Desktop / open ARZHIVA in Android's **Files** app.
+
+---
+
+## Security & Privacy Model
+
+| Layer | How ARZHIVA Protects Your Data |
+| :--- | :--- |
+| **Zero Intermediary Servers** | Your device connects directly to Telegram or your chosen cloud/NAS server. No central ARZHIVA backend or user account exists. |
+| **On-Device Credentials** | Cloud keys and credentials are protected via Android Keystore or local desktop encryption. |
+| **Inside Your Telegram Channel** | With encryption enabled, both file contents and filenames are encrypted on-device with `AES-256-GCM` prior to upload. |
+| **Recovery & Deletion Control** | Only you hold your recovery passphrase, and deleting a file gives an explicit choice between Trash or permanent deletion from both the app and Telegram. |
+
+---
+
+## Building From Source & Running Tests
 
 ```bash
 git clone https://github.com/erfanhita/arzhiva.git
 cd arzhiva
 cp .env.example .env
-# Add TELEGRAM_API_ID and TELEGRAM_API_HASH inside .env (never commit .env!)
-```
+# Optional: put TELEGRAM_API_ID and TELEGRAM_API_HASH in .env (never commit .env!)
 
-Run tests or build directly via Gradle:
-
-```bash
-# Run all 100 unit tests across 4 Gradle suites (shared, ui, desktop, android)
+# Run all 387 automated tests across 116 Gradle suites (shared, ui, desktop, android)
 ./gradlew :shared:desktopTest :ui:desktopTest :desktop:test :android:testDebugUnitTest
 
-# Launch Desktop JVM app directly
+# Run the Desktop JVM app
 ./gradlew :desktop:run
 
-# Build release Android APKs & desktop packages
+# Build release packages
 ./gradlew :android:assembleRelease
-./gradlew :desktop:packageMsi       # Windows
-./gradlew :desktop:packageAppImage  # Linux portable
-./gradlew :desktop:packageDebUser   # Ubuntu / Debian
-./gradlew :desktop:packageDmg       # macOS
+./gradlew :desktop:packageMsi
+./gradlew :desktop:packageAppImage
+./gradlew :desktop:packageDebUser
 ```
 
-> **Security rule:** Never commit `.env`, `local.properties`, keystores (`*.jks`, `*.keystore`), or TDLib/TDLight session directories.
+> **Security rule:** Never commit `.env`, `local.properties`, signing keystores (`*.jks`, `*.keystore`), or TDLib/TDLight session directories.
 
 ---
 
 ## Architecture & ADRs
 
-ARZHIVA separates business rules, cryptography, storage providers, and UI cleanly across `839` tracked Kotlin files using unidirectional dependencies (`Presentation -> Domain <- Data`):
+ARZHIVA cleanly separates presentation, business rules, cryptography, and storage adapters across **`928` Kotlin Multiplatform files** (`Presentation -> Domain <- Data`, `0` Clean Architecture violations):
 
 ```text
 arzhiva/
-├── shared/                     # Kotlin Multiplatform core (commonMain, jvmCommonMain, androidMain, desktopMain)
+├── shared/                     # KMP core (commonMain, jvmCommonMain, androidMain, desktopMain)
 │   └── .../teledrive/
-│       ├── core/               # AES-256-GCM crypto, 512 MiB chunking, SHA-256, WebDAV, LAN pairing, proxy
-│       ├── domain/             # Pure Kotlin domain models, StorageProvider ports, stateless use cases
-│       ├── data/               # Room KMP SQLite DB + migrations, manifest codecs, sync conflict repair
-│       └── providers/telegram/ # Telegram MTProto StorageProvider adapter
-├── ui/                         # Shared Compose Multiplatform screens, Arzhiva Glass tokens & ViewModels
-├── android/                    # Android shell, Media3 player, WorkManager, Android Keystore, TDLib JNI
-├── desktop/                    # Desktop JVM launcher, VLCJ media playback, tray, WebDAV server, TDLight
-└── docs/adr/                   # 4 Architecture Decision Records
+│       ├── core/               # AES-256-GCM crypto, 512 MiB chunking, SHA-256, LocalSend v2, VPN bypass
+│       ├── domain/             # Pure Kotlin models, StreamingStorageProvider ports, stateless use cases
+│       ├── data/               # Room SQLite v21 + FTS4 unified search, tags, file versions, manifest codecs
+│       └── providers/          # Local, Telegram MTProto, S3, WebDAV, SMB/NAS, SFTP adapters
+├── ui/                         # Shared Compose Multiplatform screens & ViewModels
+├── android/                    # Android shell, Media3 player, WorkManager, Keystore, DocumentsProvider
+├── desktop/                    # Desktop JVM launcher, VLCJ playback, tray, Local WebDAV Server
+└── docs/adr/                   # 5 Architecture Decision Records (0001–0005)
 ```
 
-Documented tradeoffs live in [`docs/adr/`](docs/adr/):
 - [ADR 0001 — TeleDrive Foundation & Kotlin Multiplatform Clean Architecture](docs/adr/0001-teledrive-base-and-kmp-clean-architecture.md)
 - [ADR 0002 — Multi-Provider Storage Abstraction](docs/adr/0002-storage-provider-abstraction.md)
 - [ADR 0003 — 20 GiB File Chunking, Resume & Integrity Verification](docs/adr/0003-20gb-chunking-and-integrity-verification.md)
 - [ADR 0004 — Local `.env` Telegram API Credentials Configuration](docs/adr/0004-local-env-telegram-api-credentials.md)
+- [ADR 0005 — ARZHIVA 2.0 Local-First Multi-Source Architecture](docs/adr/0005-arzhiva-2-local-first-multi-source-architecture.md)
 
 ---
 
-## Frequently Asked Questions (Technical & Security)
+## License, Brand Policy & Attribution
 
-**Can Telegram read my filenames or file contents stored with ARZHIVA?**
-No. ARZHIVA encrypts every `512 MiB` chunk and metadata manifest locally with `AES-256-GCM` on your device before TDLib uploads opaque blocks to your private Telegram channel.
-
-**Do I need an external backend server or monthly subscription?**
-No. There is zero intermediary backend or subscription fee. Your device communicates directly with Telegram over TDLib/MTProto while storing search indexes locally inside SQLite Room.
-
-**Which operating systems are supported in `v1.0.0`?**
-Prebuilt installers are published for Windows (`.msi`), Linux (`.AppImage` and `.deb`), macOS (`.dmg`), and Android (`.apk`), compiled from the shared Kotlin Multiplatform core.
-
----
-
-## License, Maintainer & Links
-
-- **Maintainer:** [Erfan Hita](https://github.com/erfanhita) · [erfanhita.com](https://erfanhita.com/) · [Product Showcase](https://erfanhita.com/projects/arzhiva/)
-- **License & Attribution:** Licensed under the [Apache License 2.0](LICENSE) — see [NOTICE](NOTICE). ARZHIVA is a Clean Architecture Kotlin Multiplatform derivative of [`Mahmud0808/TeleDrive`](https://github.com/Mahmud0808/TeleDrive).
+- **License:** ARZHIVA (`v2.0.0+`) is licensed under the **[GNU Affero General Public License v3.0 (GNU AGPLv3)](LICENSE)**. Any redistributed modification or network-hosted derivative must disclose its complete source code under GNU AGPLv3 and preserve all copyright and attribution notices.
+- **Trademark & Brand Protection:** The names **"ARZHIVA"** and **"آرژیوا"**, application ID `com.arzhiva.app`, and ARZHIVA logo assets are **not** licensed for use in unofficial forks. Forks must adopt a distinct name, branding, and application ID (see [NOTICE](NOTICE)).
+- **Upstream Attribution:** Derived from [`Mahmud0808/TeleDrive`](https://github.com/Mahmud0808/TeleDrive) (`Apache License 2.0`, preserved in [`THIRD_PARTY_LICENSES/APACHE-2.0.txt`](THIRD_PARTY_LICENSES/APACHE-2.0.txt)). See [NOTICE](NOTICE) and [docs/CHANGES_FROM_UPSTREAM.md](docs/CHANGES_FROM_UPSTREAM.md).
+- **Maintainer:** [Erfan Hita](https://github.com/erfanhita) · [erfanhita.com](https://erfanhita.com/) · [English Product Page](https://erfanhita.com/projects/arzhiva/) · [صفحه فارسی محصول](https://erfanhita.com/fa/projects/arzhiva/)

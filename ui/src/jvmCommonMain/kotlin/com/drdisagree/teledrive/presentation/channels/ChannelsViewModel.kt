@@ -2,10 +2,13 @@ package com.drdisagree.teledrive.presentation.channels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.domain.insights.StorageInsights
 import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
+import com.drdisagree.teledrive.domain.repository.StorageSourceRepository
+import com.drdisagree.teledrive.domain.storage.StorageSource
 import com.drdisagree.teledrive.domain.usecase.ObserveStorageInsightsUseCase
 import com.drdisagree.teledrive.domain.webdav.LocalWebDavController
 import com.drdisagree.teledrive.domain.webdav.LocalWebDavState
@@ -27,13 +30,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class ChannelsViewModel(
     private val channelRepository: ChannelRepository,
     observeStorageInsights: ObserveStorageInsightsUseCase,
-    private val localWebDavController: LocalWebDavController
+    private val localWebDavController: LocalWebDavController,
+    private val storageSourceRepository: StorageSourceRepository? = null
 ) : ViewModel() {
 
     val webDavState: StateFlow<LocalWebDavState> = localWebDavController.state
@@ -44,6 +49,10 @@ class ChannelsViewModel(
     val channels: StateFlow<List<DriveChannel>> = channelRepository.observeChannels()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val sources: StateFlow<List<StorageSource>> =
+        (storageSourceRepository?.observeSources() ?: flowOf(emptyList()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private val _working = MutableStateFlow<UiText?>(null)
     val working: StateFlow<UiText?> = _working.asStateFlow()
 
@@ -51,10 +60,18 @@ class ChannelsViewModel(
     val messages = _messages.asSharedFlow()
 
     init {
-        refresh()
+        viewModelScope.launch {
+            storageSourceRepository?.ensureLocalSource()
+        }
+        refresh(suppressAuthError = true)
     }
 
-    fun refresh() = run(UiText.Resource(Res.string.channels_looking_for_drives)) {
+    fun refresh() = refresh(suppressAuthError = false)
+
+    private fun refresh(suppressAuthError: Boolean) = run(
+        label = UiText.Resource(Res.string.channels_looking_for_drives),
+        suppressAuthError = suppressAuthError
+    ) {
         val pruned = channelRepository.pruneDeleted()
         if (pruned is AppResult.Success && pruned.value > 0) {
             _messages.tryEmit(
@@ -71,6 +88,54 @@ class ChannelsViewModel(
             }
         }
         result
+    }
+
+    suspend fun testSourceConnection(source: StorageSource, rawSecretJson: String?): AppResult<Unit> =
+        storageSourceRepository?.testConnection(source, rawSecretJson)
+            ?: AppResult.Failure(AppError.UnsupportedOperation("Storage source repository unavailable"))
+
+    fun addOrUpdateSource(source: StorageSource, rawSecretJson: String?) {
+        val repo = storageSourceRepository ?: return
+        run(UiText.Plain("Saving ${source.displayName}...")) {
+            val res = repo.addOrUpdateSource(source, rawSecretJson)
+            if (res is AppResult.Success) {
+                _messages.tryEmit(UiText.Plain("${source.displayName} connected"))
+            }
+            res
+        }
+    }
+
+    fun renameSource(id: String, newName: String) {
+        val repo = storageSourceRepository ?: return
+        run(UiText.Plain("Renaming source...")) {
+            repo.renameSource(id, newName)
+        }
+    }
+
+    fun setDefaultSource(id: String) {
+        val repo = storageSourceRepository ?: return
+        run(UiText.Plain("Updating default source...")) {
+            repo.setDefaultSource(id)
+        }
+    }
+
+    fun removeSource(id: String) {
+        val repo = storageSourceRepository ?: return
+        run(UiText.Plain("Removing source...")) {
+            repo.removeSource(id)
+        }
+    }
+
+    fun freeUpLocalMirrors(localPaths: List<String>) {
+        val repo = storageSourceRepository ?: return
+        if (localPaths.isEmpty()) return
+        run(UiText.Plain("Freeing verified local copies...")) {
+            val res = repo.freeUpLocalMirrors(localPaths)
+            if (res is AppResult.Success) {
+                _messages.tryEmit(UiText.Plain("Freed ${res.value} verified local file(s)"))
+            }
+            res
+        }
     }
 
     fun create(label: String) = run(UiText.Resource(Res.string.channels_creating_drive)) {
@@ -129,13 +194,22 @@ class ChannelsViewModel(
         localWebDavController.regenerateToken()
     }
 
-    private fun run(label: UiText, block: suspend () -> AppResult<*>) {
+    private fun run(
+        label: UiText,
+        suppressAuthError: Boolean = false,
+        block: suspend () -> AppResult<*>
+    ) {
         if (_working.value != null) return
         _working.value = label
         viewModelScope.launch {
             val result = block()
             _working.value = null
-            if (result is AppResult.Failure) _messages.tryEmit(result.error.toUiText())
+            if (result is AppResult.Failure) {
+                val isUnauth = result.error is AppError.AuthenticationRequired
+                if (!(suppressAuthError && isUnauth)) {
+                    _messages.tryEmit(result.error.toUiText())
+                }
+            }
         }
     }
 
