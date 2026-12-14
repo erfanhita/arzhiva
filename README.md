@@ -28,9 +28,13 @@ If ARZHIVA helps your workflow or KMP architecture research, consider starring t
 | :---: | :---: |
 | ![ARZHIVA desktop file explorer and vault view](./docs/screenshots/arzhiva-desktop-vault.webp) | ![ARZHIVA desktop channels and WebDAV bridge](./docs/screenshots/arzhiva-desktop-files.webp) |
 
-| Android File Manager & Cloud Browser | Cross-Device Wi-Fi & QR Pairing |
+| Android File Manager & Cloud Browser | Sync Phone / PC Account (QR & PIN) |
 | :---: | :---: |
-| ![ARZHIVA Android mobile file vault browser](./docs/screenshots/arzhiva-mobile-vault.webp) | ![ARZHIVA LAN Wi-Fi and QR pairing dialog](./docs/screenshots/arzhiva-ui-3.webp) |
+| ![ARZHIVA Android mobile file vault browser](./docs/screenshots/arzhiva-mobile-vault.webp) | ![ARZHIVA Sync Phone and PC QR pairing dialog](./docs/screenshots/arzhiva-ui-3.webp) |
+
+| Send Nearby Desktop (Wi-Fi + VPN Bypass Active) | Send Nearby Android (Wi-Fi + VPN Bypass Active) |
+| :---: | :---: |
+| ![ARZHIVA Desktop Send Nearby discovering phone with VPN Wi-Fi bypass active](./docs/screenshots/arzhiva-desktop-nearby.webp) | ![ARZHIVA Android Send Nearby discovering desktop with VPN Wi-Fi bypass active](./docs/screenshots/arzhiva-mobile-nearby.webp) |
 
 ---
 
@@ -39,7 +43,7 @@ If ARZHIVA helps your workflow or KMP architecture research, consider starring t
 - **Unlimited Encrypted Telegram Cloud (Past the 2 GiB Limit):** Turn a private Telegram channel into free unlimited cloud storage. Client-side `AES-256-GCM` locks both file contents and filenames before upload, automatically splitting large files (`20+ GiB`) into resumable `512 MiB` chunks verified with `SHA-256`.
 - **Safe "Move to Cloud & Free Space":** Review exact file counts and sizes before uploading, then let ARZHIVA verify `SHA-256`-matched cloud mirrors so you can free up phone or laptop storage in one tap.
 - **Instant Local-First File Manager (No Telegram Required):** Opens directly to your phone or computer folders on first launch with one-tap categories (Photos, Videos, PDFs, Documents, Audio, Archives), inline thumbnails, and hidden system files filtered out by default.
-- **Phone-to-PC Wi-Fi Transfer That Works With VPNs On (`Send Nearby`):** Built-in **LocalSend v2** support sends files directly over local Wi-Fi with zero cloud uploads, binding to physical Wi-Fi interfaces so devices still discover each other while `v2ray`, `Clash`, `Hiddify`, or `WireGuard` tunnels are running.
+- **Phone-to-PC & Cloud-to-Device Wi-Fi Transfer With VPNs On (`Send Nearby`):** Built-in **LocalSend v2** support (`HTTP`/`HTTPS` on port `53317`) sends files between Android, Windows, and Linux without USB cables or internet usage. Stream files directly from connected **Telegram, S3, WebDAV, SMB/NAS, or SFTP** drives to nearby devices (or save incoming files directly to a cloud vault), switch cleanly to **Reverse-Pull fallback** when firewalls block one direction, and isolate LAN sockets (`224.0.0.167:53317`) on physical Wi-Fi and mobile hotspot interfaces so `v2ray`, `Hiddify`, `Clash`, or `WireGuard` stay connected without dropping internet. Supports **Quick Save**, **PIN protection**, **manual IP entry**, and **Android 17 `ACCESS_LOCAL_NETWORK`**.
 - **All Clouds & Home Drives in One Workspace:** Pair local folders and Telegram channels with **S3** (AWS, Cloudflare R2, Backblaze B2, ArvanCloud, MinIO), **WebDAV**, **SMB/NAS** network shares, and **SFTP** servers.
 - **Universal Previews, Offline Search & OS Mounting:** Search offline across every source (`FTS4`) with tags and file versioning; preview camera RAW, SVG, PSD, multi-page PDFs, Office documents, archives (`ZIP`/`7z`/`TAR`), SQLite DBs, and 70+ code formats; mount encrypted clouds via Desktop **Local WebDAV Server** (`127.0.0.1:8551`) or Android **Files** (`DocumentsProvider`).
 
@@ -53,7 +57,7 @@ If ARZHIVA helps your workflow or KMP architecture research, consider starring t
 | **Large Files (> 2 GiB / 4 GiB)** | Fails above single-message limit | Automatic `512 MiB` split, resume & `SHA-256` verification (`20+ GiB`) |
 | **Freeing Up Device Storage** | Manual upload, manual delete, high risk of losing files | Guided **Move to Cloud & Free Space** with `SHA-256` mirror check |
 | **Offline File Manager** | Needs active network & chat scrolling | Local-first file manager + offline `FTS4` search across 6 source types |
-| **Phone-to-PC Without Internet** | Uploads through internet servers | Direct **Send Nearby (LocalSend v2)** over Wi-Fi, bypassing VPN tunnels |
+| **Phone-to-PC Without Internet** | Uploads through internet servers | Built-in **Send Nearby (LocalSend v2)** over Wi-Fi/Hotspot: VPN-safe discovery, Cloud-to-Device streaming, Receive-to-Cloud, Reverse-Pull & PIN |
 | **OS File Explorer Mounting** | Must download manually inside chat | Local WebDAV bridge (`127.0.0.1:8551`) + Android `DocumentsProvider` |
 
 ---

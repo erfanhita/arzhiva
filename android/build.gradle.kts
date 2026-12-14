@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "com.drdisagree.teledrive"
+    namespace = "com.arzhiva"
     compileSdk {
         version = release(37)
     }

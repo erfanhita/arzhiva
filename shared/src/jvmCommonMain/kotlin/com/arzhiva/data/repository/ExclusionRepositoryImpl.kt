@@ -1,0 +1,68 @@
+package com.arzhiva.data.repository
+
+import com.arzhiva.core.common.SafeLog
+import com.arzhiva.data.local.dao.ExclusionDao
+import com.arzhiva.data.local.entity.ExclusionEntity
+import com.arzhiva.data.mapper.toDomain
+import com.arzhiva.domain.model.Exclusion
+import com.arzhiva.domain.model.ExclusionType
+import com.arzhiva.domain.repository.ExclusionRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import java.util.UUID
+import com.arzhiva.data.sync.ActiveChannel
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ExclusionRepositoryImpl(
+    private val exclusionDao: ExclusionDao,
+    private val activeChannel: ActiveChannel
+) : ExclusionRepository {
+
+    override fun observeAll(): Flow<List<Exclusion>> =
+        activeChannel.observe().flatMapLatest { chatId ->
+            exclusionDao.observeAll(chatId).map { list -> list.map { it.toDomain() } }
+        }
+
+    override suspend fun ensureDefaults(chatId: Long) {
+        if (exclusionDao.countByType(chatId, ExclusionType.HIDDEN) > 0) return
+        exclusionDao.upsert(
+            ExclusionEntity(
+                id = UUID.randomUUID().toString(),
+                chatId = chatId,
+                type = ExclusionType.HIDDEN,
+                value = HIDDEN_PREFIX,
+                enabled = true,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        SafeLog.d(TAG, "Seeded the default hidden-file exclusion")
+    }
+
+    override suspend fun getEnabled(): List<Exclusion> =
+        exclusionDao.enabled(activeChannel.id()).map { it.toDomain() }
+
+    override suspend fun add(type: ExclusionType, value: String): Exclusion {
+        val entity = ExclusionEntity(
+            id = UUID.randomUUID().toString(),
+            chatId = activeChannel.id(),
+            type = type,
+            value = value.trim(),
+            enabled = true,
+            createdAt = System.currentTimeMillis()
+        )
+        exclusionDao.upsert(entity)
+        return entity.toDomain()
+    }
+
+    override suspend fun setEnabled(id: String, enabled: Boolean) =
+        exclusionDao.setEnabled(id, enabled)
+
+    override suspend fun remove(id: String) = exclusionDao.delete(id)
+
+    private companion object {
+        const val TAG = "ExclusionRepository"
+        const val HIDDEN_PREFIX = "."
+    }
+}

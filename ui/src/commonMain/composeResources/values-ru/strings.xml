@@ -599,7 +599,7 @@
     <string name="channels_create_one_arzhiva_store">Создайте диск, и ARZHIVA будет сохранять ваши файлы в этом приватном канале.</string>
     <string name="channels_creates_private_channel_account">Создает приватный канал в вашем аккаунте. Имя помогает различать диски.</string>
     <string name="channels_creating_drive">Создание диска</string>
-    <string name="channels_delete_confirm_hint">Введите %1$s для подтверждения</string>
+    <string name="channels_delete_confirm_hint">Введите "%1$s" для подтверждения</string>
     <string name="channels_delete_message">Канал и все %1$d файлов в нем (%2$s) будут навсегда удалены из Telegram. Это действие нельзя отменить.</string>
     <string name="channels_delete_telegram">Удалить из Telegram</string>
     <string name="channels_delete_title">Удалить %1$s?</string>

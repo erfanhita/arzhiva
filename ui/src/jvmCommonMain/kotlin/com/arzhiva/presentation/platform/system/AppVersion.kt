@@ -1,0 +1,7 @@
+package com.arzhiva.presentation.platform.system
+
+import androidx.compose.runtime.staticCompositionLocalOf
+
+val LocalAppVersion = staticCompositionLocalOf<String> {
+    error("App version is not provided")
+}

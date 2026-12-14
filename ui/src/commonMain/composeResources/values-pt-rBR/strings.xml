@@ -577,7 +577,7 @@
     <string name="channels_create_one_arzhiva_store">Crie um e o ARZHIVA armazenará seus arquivos nesse canal privado.</string>
     <string name="channels_creates_private_channel_account">Cria um canal privado na sua conta. O nome ajuda a distinguir seus drives.</string>
     <string name="channels_creating_drive">Criando drive</string>
-    <string name="channels_delete_confirm_hint">Digite %1$s para confirmar</string>
+    <string name="channels_delete_confirm_hint">Digite "%1$s" para confirmar</string>
     <string name="channels_delete_message">O canal e todos os %1$d arquivos nele (%2$s) serão excluídos definitivamente do Telegram. Esta ação não pode ser desfeita.</string>
     <string name="channels_delete_telegram">Excluir do Telegram</string>
     <string name="channels_delete_title">Excluir %1$s?</string>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp"
+    android:height="40dp"
+    android:viewportWidth="200"
+    android:viewportHeight="40">
+    <!-- Minimal branded ARZHIVA teal accent bar for Android 12+ splash branding slot -->
+    <path
+        android:fillColor="#2DD4BF"
+        android:fillAlpha="0.88"
+        android:pathData="M72,18h56a2,2 0 0,1 0,4h-56a2,2 0 0,1 0,-4z" />
+    <path
+        android:fillColor="#2DD4BF"
+        android:fillAlpha="0.32"
+        android:pathData="M56,26h88a1.5,1.5 0 0,1 0,3h-88a1.5,1.5 0 0,1 0,-3z" />
+</vector>

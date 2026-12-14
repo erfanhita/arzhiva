@@ -1,0 +1,457 @@
+package com.arzhiva.data.repository
+
+import com.arzhiva.core.common.AppError
+import com.arzhiva.core.common.AppResult
+import com.arzhiva.core.common.SafeLog
+import com.arzhiva.core.dispatchers.DispatcherProvider
+import com.arzhiva.core.files.AppStoragePaths
+import com.arzhiva.core.files.DriveFolderMapper
+import com.arzhiva.core.files.Hashing
+import com.arzhiva.core.files.MimeTypes
+import com.arzhiva.core.media.MediaMetadataExtractor
+import com.arzhiva.core.transfer.BackupSessionTracker
+import com.arzhiva.data.local.dao.BackupDao
+import com.arzhiva.data.local.dao.FileDao
+import com.arzhiva.data.local.dao.TransferDao
+import com.arzhiva.data.local.entity.BackupRecordEntity
+import com.arzhiva.data.local.entity.BackupSessionEntity
+import com.arzhiva.data.local.entity.FileEntity
+import com.arzhiva.data.local.entity.TransferEntity
+import com.arzhiva.data.mapper.toDomain
+import com.arzhiva.domain.model.BackupDecision
+import com.arzhiva.domain.model.BackupSession
+import com.arzhiva.domain.model.BackupSessionStatus
+import com.arzhiva.domain.model.BackupState
+import com.arzhiva.domain.model.BackupTrigger
+import com.arzhiva.domain.model.ExclusionType
+import com.arzhiva.domain.model.FileCategory
+import com.arzhiva.domain.model.TransferState
+import com.arzhiva.domain.repository.BackupRepository
+import com.arzhiva.domain.repository.ChannelRepository
+import com.arzhiva.domain.repository.ExclusionRepository
+import com.arzhiva.domain.repository.FileRepository
+import com.arzhiva.domain.repository.SettingsRepository
+import com.arzhiva.domain.sync.SyncConflictResolver
+import com.arzhiva.domain.usecase.DecideBackupActionUseCase
+import com.arzhiva.domain.usecase.ExclusionCandidate
+import com.arzhiva.domain.usecase.ExistingBackupRecord
+import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import com.arzhiva.data.sync.FolderPathResolver
+import com.arzhiva.data.sync.freeNameIn
+
+class BackupRepositoryImpl(
+    private val backupDao: BackupDao,
+    private val fileDao: FileDao,
+    private val transferDao: TransferDao,
+    private val transferRepository: TransferRepositoryImpl,
+    private val backupSessionTracker: BackupSessionTracker,
+    private val exclusionRepository: ExclusionRepository,
+    private val settingsRepository: SettingsRepository,
+    private val decideBackupAction: DecideBackupActionUseCase,
+    private val mediaMetadataExtractor: MediaMetadataExtractor,
+    private val folderPathResolver: FolderPathResolver,
+    private val fileRepository: FileRepository,
+    private val channelRepository: ChannelRepository,
+    private val storagePaths: AppStoragePaths,
+    private val dispatchers: DispatcherProvider
+) : BackupRepository {
+
+    private val scanLock = Mutex()
+
+    override fun observeActiveSession(): Flow<BackupSession?> =
+        backupDao.observeActiveSession().map { it?.toDomain() }
+
+    override fun observeLastBackupAt(): Flow<Long?> = backupDao.observeLastBackupAt()
+
+    override suspend fun startBackup(trigger: BackupTrigger): AppResult<String?> =
+        withContext(dispatchers.io) { scanLock.withLock { runBackup(trigger) } }
+
+    private suspend fun runBackup(trigger: BackupTrigger): AppResult<String?> {
+        if (backupDao.activeSession() != null) {
+            return AppResult.Failure(AppError.BackupAlreadyRunning)
+        }
+
+        val prefs = settingsRepository.preferences.first()
+        val activeChatId = prefs.storageChatId
+        val folders = if (activeChatId != null) {
+            channelRepository.activeBackupFolders(activeChatId)
+        } else {
+            emptySet()
+        }
+        if (folders.isEmpty()) {
+            return AppResult.Failure(
+                AppError.UnsupportedOperation(
+                    "No backup folders selected. Pick folders in Settings, " +
+                            "or upload files from Files."
+                )
+            )
+        }
+
+        backupDao.deleteOrphanedRecords()
+        val exclusions = exclusionRepository.getEnabled()
+        val maxSizeBytes = prefs.backupMaxFileSizeMb.toLong() * 1024 * 1024
+        val skipHidden = exclusions.any { it.type == ExclusionType.HIDDEN }
+        val candidates = mutableListOf<File>()
+        var unreadable = 0
+        for (folderPath in folders) {
+            val root = File(folderPath)
+            if (!root.exists()) continue
+            if (root.listFiles() == null) {
+                unreadable++
+                SafeLog.w(TAG, "Backup folder cannot be read: $folderPath")
+                continue
+            }
+            root.walkTopDown()
+                .onEnter { dir -> dir == root || !skipHidden || !isHiddenName(dir) }
+                .filter { it.isFile && it.length() > 0 }
+                .forEach { candidates.add(it) }
+        }
+
+        if (candidates.isEmpty() && (unreadable > 0 || storageUnreadable())) {
+            return AppResult.Failure(AppError.BackupFoldersUnreadable)
+        }
+
+        var totalBytes = 0L
+        var skipped = 0
+        val reasons = mutableMapOf<BackupDecision, Int>()
+        val toBackup = mutableListOf<Pair<File, String?>>()
+        for (candidate in candidates) {
+            if (backupDao.recordByPath(candidate.absolutePath, activeChatId) == null &&
+                (adoptLinkedUpload(candidate, activeChatId) ||
+                        reviveTrashedUpload(candidate, activeChatId) ||
+                        adoptUploadedCopy(candidate, activeChatId))
+            ) {
+                skipped++
+                continue
+            }
+            val record = backupDao.recordByPath(candidate.absolutePath, activeChatId)
+            val mime = MimeTypes.fromFileName(candidate.name)
+            val decision = decideBackupAction(
+                candidate = ExclusionCandidate(
+                    absolutePath = candidate.absolutePath,
+                    sizeBytes = candidate.length(),
+                    mimeType = mime,
+                    isHidden = candidate.name.startsWith('.')
+                ),
+                modifiedAt = candidate.lastModified(),
+                existingRecord = record?.let {
+                    ExistingBackupRecord(
+                        it.sizeBytes, it.modifiedAt, it.contentHash
+                    )
+                },
+                exclusions = exclusions,
+                maxFileSizeBytes = maxSizeBytes,
+                contentHashProvider = { Hashing.sha256(candidate) }
+            )
+            if (decision == BackupDecision.BACKUP) {
+                var overrideName: String? = null
+                if (record != null) {
+                    val stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+                        .withZone(ZoneOffset.UTC)
+                        .format(Instant.ofEpochMilli(System.currentTimeMillis()))
+                    val resolution = SyncConflictResolver.resolve(
+                        originalName = candidate.name,
+                        local = SyncConflictResolver.VersionSnapshot(
+                            modifiedAtMs = candidate.lastModified(),
+                            sizeBytes = candidate.length(),
+                            sha256 = Hashing.sha256(candidate)
+                        ),
+                        remote = SyncConflictResolver.VersionSnapshot(
+                            modifiedAtMs = record.modifiedAt,
+                            sizeBytes = record.sizeBytes,
+                            sha256 = record.contentHash
+                        ),
+                        policy = prefs.syncConflictPolicy,
+                        conflictTimestampLabel = stamp
+                    )
+                    when (resolution) {
+                        SyncConflictResolver.Resolution.Identical,
+                        SyncConflictResolver.Resolution.UseRemote -> {
+                            skipped++
+                            continue
+                        }
+                        // KEEP_BOTH preserves the existing remote copy and relies on freeNameIn
+                        // in registerFile to assign a sequential duplicate name ("name (1).ext").
+                        is SyncConflictResolver.Resolution.KeepBoth,
+                        SyncConflictResolver.Resolution.UseLocal -> Unit
+                    }
+                }
+                toBackup.add(candidate to overrideName)
+                totalBytes += candidate.length()
+            } else {
+                skipped++
+                reasons[decision] = (reasons[decision] ?: 0) + 1
+            }
+        }
+
+        if (toBackup.isEmpty()) {
+            SafeLog.d(
+                TAG,
+                "Backup scan: nothing to do, $skipped of ${candidates.size} skipped, " +
+                        "reasons=$reasons"
+            )
+            return AppResult.Success(null)
+        }
+
+        val session = BackupSessionEntity(
+            id = UUID.randomUUID().toString(),
+            trigger = trigger,
+            status = BackupSessionStatus.RUNNING,
+            totalFiles = toBackup.size,
+            skippedFiles = skipped,
+            totalBytes = totalBytes,
+            startedAt = System.currentTimeMillis()
+        )
+        backupDao.upsertSession(session)
+
+        for (batch in toBackup.chunked(ENQUEUE_BATCH)) {
+            val fileIds = batch.map { (file, conflictName) ->
+                registerFile(file, backupFolderIdFor(file, activeChatId), activeChatId, conflictName)
+            }
+            transferRepository.enqueueBackupBatch(fileIds, session.id)
+        }
+        backupSessionTracker.refresh(session.id)
+        if (backupDao.sessionById(session.id)?.status == BackupSessionStatus.CANCELLED) {
+            return AppResult.Success(null)
+        }
+        return AppResult.Success(session.id)
+    }
+
+    /**
+     * A file uploaded by hand already has a remote mapping, so adding its folder to backup claims
+     * it instead.
+     */
+    private suspend fun adoptLinkedUpload(candidate: File, chatId: Long?): Boolean {
+        val existing = fileDao.byLocalPath(candidate.absolutePath, chatId) ?: return false
+        if (existing.messageId == null || existing.backupState != BackupState.BACKED_UP) {
+            return false
+        }
+        recordBackedUp(candidate, existing.id, existing.contentHash, chatId)
+        SafeLog.d(TAG, "Claimed a manual upload already stored at this path")
+        return true
+    }
+
+    /** A file trashed in the app but still on disk is restored instead of uploaded again. */
+    private suspend fun reviveTrashedUpload(candidate: File, chatId: Long?): Boolean {
+        val revived = fileRepository.reviveTrashedCopy(candidate.absolutePath) {
+            backupFolderIdFor(candidate, chatId)
+        } ?: return false
+        if (!revived.hasRemoteCopy) return false
+        recordBackedUp(candidate, revived.id, revived.contentHash, chatId)
+        SafeLog.d(TAG, "Restored a trashed file instead of uploading a copy")
+        return true
+    }
+
+    /**
+     * After a reinstall uploaded files have no local path; matching the identical file avoids a
+     * second upload.
+     */
+    private suspend fun adoptUploadedCopy(candidate: File, chatId: Long?): Boolean {
+        val matches = fileDao.unlinkedRemoteMatches(candidate.name, candidate.length(), chatId)
+        if (matches.isEmpty()) return false
+
+        val localHash = Hashing.sha256(candidate)
+        val match = matches.firstOrNull { it.contentHash != null && it.contentHash == localHash }
+            ?: matches.singleOrNull()?.takeIf { it.contentHash == null }
+            ?: return false
+
+        fileDao.setLocalPath(match.id, candidate.absolutePath)
+        recordBackedUp(candidate, match.id, localHash, chatId)
+        SafeLog.d(TAG, "Linked an existing upload to its local copy")
+        return true
+    }
+
+    private suspend fun recordBackedUp(
+        candidate: File,
+        fileId: String,
+        contentHash: String?,
+        chatId: Long?
+    ) {
+        backupDao.upsertRecord(
+            BackupRecordEntity(
+                id = UUID.randomUUID().toString(),
+                sourcePath = candidate.absolutePath,
+                fileId = fileId,
+                sizeBytes = candidate.length(),
+                modifiedAt = candidate.lastModified(),
+                contentHash = contentHash,
+                backedUpAt = System.currentTimeMillis(),
+                chatId = chatId
+            )
+        )
+    }
+
+    /** Backed-up files share the drive tree with manual uploads instead of a separate silo. */
+    private suspend fun backupFolderIdFor(source: File, chatId: Long?): String? {
+        val parent = source.parentFile?.absolutePath ?: return null
+        val relative = relativeToStorageRoot(parent)
+        return if (relative.isEmpty()) {
+            null
+        } else {
+            folderPathResolver.resolveOrCreate(relative, chatId = chatId)
+        }
+    }
+
+    private fun relativeToStorageRoot(absolutePath: String): String =
+        DriveFolderMapper.relativeFolder(
+            absolutePath,
+            storagePaths.externalStorageRoot?.absolutePath
+        )
+
+    /**
+     * Refreshes size, timestamp and hash first, or the backup record is stale and every later scan
+     * uploads again.
+     */
+    private suspend fun registerFile(
+        source: File,
+        folderId: String?,
+        chatId: Long?,
+        conflictName: String? = null
+    ): String {
+        val linked = fileDao.byLocalPath(source.absolutePath, chatId)
+        if (linked?.messageId != null) fileDao.setLocalPath(linked.id, null)
+        linked?.takeIf { it.messageId == null }?.let { existing ->
+            val changed = existing.sizeBytes != source.length() ||
+                    existing.modifiedAt != source.lastModified()
+            if (changed) {
+                val media = mediaMetadataExtractor.extract(
+                    source, MimeTypes.fromFileName(source.name)
+                )
+                fileDao.upsert(
+                    existing.copy(
+                        sizeBytes = source.length(),
+                        modifiedAt = source.lastModified()
+                            .takeIf { it > 0 } ?: existing.modifiedAt,
+                        contentHash = null,
+                        width = media.width,
+                        height = media.height,
+                        durationMs = media.durationMs
+                    )
+                )
+            }
+            return existing.id
+        }
+
+        val mime = MimeTypes.fromFileName(source.name)
+        val media = mediaMetadataExtractor.extract(source, mime)
+        val now = System.currentTimeMillis()
+        val entity = FileEntity(
+            id = UUID.randomUUID().toString(),
+            chatId = chatId,
+            folderId = folderId,
+            name = fileDao.freeNameIn(folderId, conflictName ?: source.name),
+            sizeBytes = source.length(),
+            mimeType = mime,
+            category = FileCategory.fromMimeType(mime),
+            localPath = source.absolutePath,
+            contentHash = null,
+            messageId = null,
+            remoteFileId = null,
+            remoteUniqueId = null,
+            backupState = BackupState.QUEUED,
+            width = media.width,
+            height = media.height,
+            durationMs = media.durationMs,
+            createdAt = media.capturedAt ?: source.lastModified().takeIf { it > 0 } ?: now,
+            modifiedAt = source.lastModified().takeIf { it > 0 } ?: now,
+            addedAt = now,
+            latitude = media.latitude,
+            longitude = media.longitude,
+            cameraModel = media.cameraModel
+        )
+        fileDao.upsert(entity)
+        return entity.id
+    }
+
+    override suspend fun pauseBackup(sessionId: String) {
+        setTransfers(sessionId, from = TransferState.QUEUED, to = TransferState.PAUSED)
+        setTransfers(sessionId, from = TransferState.RUNNING, to = TransferState.PAUSED)
+        backupDao.setSessionStatus(sessionId, BackupSessionStatus.PAUSED, null)
+    }
+
+    override suspend fun resumeBackup(sessionId: String) {
+        setTransfers(sessionId, from = TransferState.PAUSED, to = TransferState.QUEUED)
+        backupDao.setSessionStatus(sessionId, BackupSessionStatus.RUNNING, null)
+        transferRepository.recoverOrphanedTransfers()
+    }
+
+    override suspend fun cancelBackup(sessionId: String) {
+        for (transfer in transferDao.bySession(sessionId)) {
+            if (!transfer.state.isTerminal) {
+                cancelTransfer(transfer)
+            }
+        }
+        fileDao.deleteCancelledBackupEntries()
+        backupDao.setSessionStatus(
+            sessionId,
+            BackupSessionStatus.CANCELLED,
+            System.currentTimeMillis()
+        )
+    }
+
+    override suspend fun syncActiveSessionWithSelection() {
+        val session = backupDao.activeSession() ?: return
+        val folders = settingsRepository.preferences.first().storageChatId
+            ?.let { channelRepository.activeBackupFolders(it) }
+            .orEmpty()
+        var dropped = 0
+        for (transfer in transferDao.bySession(session.id)) {
+            if (transfer.state.isTerminal) continue
+            val sourcePath = transfer.fileId?.let { fileDao.byId(it)?.localPath } ?: continue
+            if (folders.none { isInsideFolder(sourcePath, it) }) {
+                cancelTransfer(transfer)
+                dropped++
+            }
+        }
+        if (dropped > 0) {
+            fileDao.deleteCancelledBackupEntries()
+            backupSessionTracker.refresh(session.id)
+        }
+    }
+
+    private suspend fun cancelTransfer(transfer: TransferEntity) {
+        transferDao.setState(transfer.id, TransferState.CANCELLED, System.currentTimeMillis())
+        transfer.fileId?.let { fileDao.setBackupStateIfLocalOnly(it, BackupState.NONE) }
+    }
+
+    private fun isInsideFolder(path: String, folder: String): Boolean =
+        DriveFolderMapper.isInside(path, folder)
+
+    override suspend fun refreshActiveSession() {
+        backupDao.activeSession()?.let { backupSessionTracker.refresh(it.id) }
+    }
+
+    private suspend fun setTransfers(sessionId: String, from: TransferState, to: TransferState) {
+        for (transfer in transferDao.bySession(sessionId)) {
+            if (transfer.state == from) {
+                transferDao.setState(transfer.id, to, System.currentTimeMillis())
+            }
+        }
+    }
+
+    /**
+     * A marker like .nomedia says how a gallery indexes a folder, not whether its contents matter,
+     * so only the item itself is hidden.
+     */
+    private fun isHiddenName(file: File): Boolean = file.name.startsWith('.')
+
+    private fun storageUnreadable(): Boolean {
+        val root = storagePaths.externalStorageRoot ?: return false
+        return root.exists() && root.listFiles() == null
+    }
+
+    companion object {
+        private const val TAG = "BackupRepository"
+        private const val ENQUEUE_BATCH = 500
+    }
+}

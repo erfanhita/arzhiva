@@ -1,0 +1,5 @@
+package com.arzhiva.presentation.preview.pdf
+
+import android.graphics.Bitmap
+
+internal data class RenderedPage(val bitmap: Bitmap, val links: List<PdfLink>)

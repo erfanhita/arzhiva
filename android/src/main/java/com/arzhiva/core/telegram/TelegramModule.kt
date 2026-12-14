@@ -1,0 +1,11 @@
+package com.arzhiva.core.telegram
+
+import org.koin.core.module.dsl.singleOf
+import org.koin.dsl.bind
+import org.koin.dsl.module
+
+val telegramModule = module {
+    singleOf(::AndroidEnvCredentialsProvider) bind TelegramEnvCredentialsProvider::class
+    singleOf(::TdLibTelegramClient) bind TelegramClient::class
+    singleOf(::TelegramPacer)
+}

@@ -1,0 +1,143 @@
+package com.arzhiva.desktop.transfer
+
+import com.arzhiva.core.dispatchers.DispatcherProvider
+import com.arzhiva.core.telegram.TelegramAuthState
+import com.arzhiva.core.transfer.MaintenanceScheduler
+import com.arzhiva.domain.model.BackupTrigger
+import com.arzhiva.domain.repository.BackupRepository
+import com.arzhiva.domain.repository.CacheRepository
+import com.arzhiva.domain.repository.ChannelRepository
+import com.arzhiva.domain.repository.SettingsRepository
+import com.arzhiva.domain.repository.TelegramAuthRepository
+import com.arzhiva.domain.repository.TrashRepository
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+class DesktopMaintenanceScheduler(
+    private val backupRepository: BackupRepository,
+    private val telegramAuthRepository: TelegramAuthRepository,
+    private val settingsRepository: SettingsRepository,
+    private val channelRepository: ChannelRepository,
+    private val folderWatcher: DesktopFolderWatcher,
+    dispatchers: DispatcherProvider,
+    private val cacheRepository: CacheRepository? = null,
+    private val trashRepository: TrashRepository? = null
+) : MaintenanceScheduler {
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
+    private val jobs = mutableListOf<Job>()
+    private val maintenanceJobs = mutableListOf<Job>()
+
+    override fun scheduleUpdateCheck(enabled: Boolean) {
+    }
+
+    @Synchronized
+    override fun scheduleAll(
+        backupEnabled: Boolean,
+        backupIntervalHours: Int,
+        wifiOnly: Boolean,
+        chargingOnly: Boolean,
+        instantBackup: Boolean,
+        updateChecks: Boolean
+    ) {
+        jobs.forEach { it.cancel() }
+        jobs.clear()
+        ensureDesktopHousekeepingStarted()
+        if (!backupEnabled) return
+
+        val interval = backupIntervalHours.coerceAtLeast(1).hours
+        jobs += scope.launch {
+            while (isActive) {
+                delay(interval)
+                backUp(BackupTrigger.SCHEDULED)
+            }
+        }
+        jobs += scope.launch {
+            while (isActive) {
+                delay(SWEEP_INTERVAL_MINUTES.minutes)
+                backUp(BackupTrigger.AUTOMATIC)
+            }
+        }
+        if (instantBackup) {
+            jobs += scope.launch {
+                backupFolders()
+                    .flatMapLatest { folderWatcher.changes(it) }
+                    .debounce(INSTANT_DELAY_SECONDS.seconds)
+                    .collect { backUp(BackupTrigger.AUTOMATIC) }
+            }
+        }
+    }
+
+    private fun backupFolders(): Flow<Set<String>> = settingsRepository.preferences
+        .map { it.storageChatId }
+        .distinctUntilChanged()
+        .flatMapLatest { chatId ->
+            channelRepository.observeChannels().map { channels ->
+                channels.firstOrNull { it.chatId == chatId }?.activeBackupFolders.orEmpty()
+            }
+        }
+        .distinctUntilChanged()
+
+    private suspend fun backUp(trigger: BackupTrigger) {
+        val prefs = settingsRepository.preferences.first()
+        if (!prefs.onboardingComplete || !prefs.autoBackupEnabled) return
+        val ready = withTimeoutOrNull(AUTH_TIMEOUT_SECONDS.seconds) {
+            telegramAuthRepository.authState.first { it == TelegramAuthState.Ready }
+        } != null
+        if (!ready) return
+        backupRepository.startBackup(trigger)
+    }
+
+    private fun ensureDesktopHousekeepingStarted() {
+        if (maintenanceJobs.isNotEmpty()) return
+        maintenanceJobs += scope.launch {
+            delay(STARTUP_CLEANUP_DELAY_SECONDS.seconds)
+            while (isActive) {
+                val maxMb = runCatching { settingsRepository.preferences.first().maxCacheSizeMb }
+                    .getOrDefault(0)
+                if (maxMb > 0) {
+                    runCatching { cacheRepository?.enforceLimit(maxMb.toLong() * 1024L * 1024L) }
+                }
+                delay(CACHE_SWEEP_HOURS.hours)
+            }
+        }
+        maintenanceJobs += scope.launch {
+            delay(STARTUP_TRASH_DELAY_SECONDS.seconds)
+            while (isActive) {
+                val days = runCatching { settingsRepository.preferences.first().trashAutoClearDays }
+                    .getOrDefault(0)
+                if (days > 0) {
+                    runCatching { trashRepository?.clearExpired(days) }
+                }
+                delay(TRASH_SWEEP_HOURS.hours)
+            }
+        }
+    }
+
+    private companion object {
+        const val SWEEP_INTERVAL_MINUTES = 60
+        const val INSTANT_DELAY_SECONDS = 30
+        const val AUTH_TIMEOUT_SECONDS = 45
+        const val STARTUP_CLEANUP_DELAY_SECONDS = 20
+        const val STARTUP_TRASH_DELAY_SECONDS = 30
+        const val CACHE_SWEEP_HOURS = 12
+        const val TRASH_SWEEP_HOURS = 24
+    }
+}

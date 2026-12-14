@@ -572,7 +572,7 @@
     <string name="channels_create_one_arzhiva_store">Buat sebuah drive dan ARZHIVA akan menyimpan file Anda di channel pribadi tersebut.</string>
     <string name="channels_creates_private_channel_account">Membuat sebuah channel Telegram pribadi di akun Anda. Penamaan membantu Anda membedakan berbagai drive Anda.</string>
     <string name="channels_creating_drive">Membuat drive</string>
-    <string name="channels_delete_confirm_hint">Ketik %1$s untuk mengonfirmasi</string>
+    <string name="channels_delete_confirm_hint">Ketik "%1$s" untuk mengonfirmasi</string>
     <string name="channels_delete_message">Channel ini beserta %1$d file (%2$s) di dalamnya akan dihapus selamanya dari Telegram. Tindakan ini tidak dapat dibatalkan.</string>
     <string name="channels_delete_telegram">Hapus dari Telegram</string>
     <string name="channels_delete_title">Hapus %1$s?</string>

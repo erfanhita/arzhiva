@@ -19,17 +19,20 @@ val generateBuildInfo = tasks.register("generateBuildInfo") {
     description = "Generates BuildInfo.kt with the version from the version catalog"
     group = "build"
     val version = libs.versions.appVersion.get()
+    val versionCode = libs.versions.appVersionCode.get().toInt()
     val outDir = layout.buildDirectory.dir("generated/buildinfo")
     inputs.property("version", version)
+    inputs.property("versionCode", versionCode)
     outputs.dir(outDir)
     doLast {
-        val file = outDir.get().file("com/drdisagree/teledrive/desktop/BuildInfo.kt").asFile
+        val file = outDir.get().file("com/arzhiva/desktop/BuildInfo.kt").asFile
         file.parentFile.mkdirs()
         val content = listOf(
-            "package com.drdisagree.teledrive.desktop",
+            "package com.arzhiva.desktop",
             "",
             "object BuildInfo {",
             "    const val VERSION = \"$version\"",
+            "    const val VERSION_CODE = $versionCode",
             "}",
             ""
         )
@@ -42,7 +45,7 @@ kotlin.sourceSets.named("main") {
 }
 
 compose.resources {
-    packageOfResClass = "com.drdisagree.teledrive.desktop.resources"
+    packageOfResClass = "com.arzhiva.desktop.resources"
 }
 
 dependencies {
@@ -294,7 +297,7 @@ val ciBuild = providers.gradleProperty("ciBuild").isPresent
 
 compose.desktop {
     application {
-        mainClass = "com.drdisagree.teledrive.desktop.MainKt"
+        mainClass = "com.arzhiva.desktop.MainKt"
         jvmArgs(
             "--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED",
             "-Xmx2048m"
