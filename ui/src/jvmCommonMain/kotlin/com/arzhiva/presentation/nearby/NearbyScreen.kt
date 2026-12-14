@@ -1355,7 +1355,7 @@ private fun ArzhivaInAppSendPickerDialog(
             }
 
             RefreshableContent(
-                isRefreshing = pickerState.loading,
+                isRefreshing = pickerState.loading && filteredEntries.isNotEmpty(),
                 onRefresh = onRefresh,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1363,7 +1363,7 @@ private fun ArzhivaInAppSendPickerDialog(
                     .heightIn(min = 96.dp, max = 300.dp)
             ) {
                 when {
-                    pickerState.loading -> {
+                    pickerState.loading && filteredEntries.isEmpty() -> {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()

@@ -252,6 +252,8 @@ fun MultiSourceFilesBrowser(
     onOpenNearby: () -> Unit,
     onAddCloud: () -> Unit = {},
     reclaimableLocalBytes: Long = 0L,
+    hideFreeSpaceBanner: Boolean = false,
+    onDismissFreeSpaceBanner: (() -> Unit)? = null,
     onFreeUpBackedUpSpace: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -388,7 +390,7 @@ fun MultiSourceFilesBrowser(
                     selectedCategory = browserState.deviceCategory,
                     onSelectCategory = onSelectDeviceCategory
                 )
-                if (reclaimableLocalBytes > 0L && onFreeUpBackedUpSpace != null) {
+                if (reclaimableLocalBytes > 0L && !hideFreeSpaceBanner && onFreeUpBackedUpSpace != null) {
                     ArzhivaInlineBanner(
                         title = "${Formatters.bytes(reclaimableLocalBytes)} already backed up in Telegram",
                         subtitle = "Free device storage without losing cloud copies.",
@@ -396,6 +398,7 @@ fun MultiSourceFilesBrowser(
                         tone = ArzhivaTone.TEAL,
                         actionLabel = "Free Space",
                         onAction = onFreeUpBackedUpSpace,
+                        onDismiss = onDismissFreeSpaceBanner,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
                 }

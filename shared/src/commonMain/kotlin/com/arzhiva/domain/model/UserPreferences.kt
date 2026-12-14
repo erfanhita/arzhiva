@@ -71,5 +71,6 @@ data class UserPreferences(
     val activeProxyId: String = "",
     val syncConflictPolicy: SyncConflictPolicy = SyncConflictPolicy.KEEP_BOTH,
     val preferredSyncChatId: Long? = null,
-    val syncedDevices: List<SyncedDeviceRecord> = emptyList()
+    val syncedDevices: List<SyncedDeviceRecord> = emptyList(),
+    val hideFreeSpaceBanner: Boolean = false
 )

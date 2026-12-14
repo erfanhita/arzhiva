@@ -179,7 +179,9 @@ class SettingsRepositoryImpl(
                 defaults.syncConflictPolicy
             ),
             preferredSyncChatId = this[PreferenceKeys.PREFERRED_SYNC_CHAT_ID],
-            syncedDevices = decodeSyncedDevices(this[PreferenceKeys.SYNCED_DEVICES_JSON])
+            syncedDevices = decodeSyncedDevices(this[PreferenceKeys.SYNCED_DEVICES_JSON]),
+            hideFreeSpaceBanner = this[PreferenceKeys.HIDE_FREE_SPACE_BANNER]
+                ?: defaults.hideFreeSpaceBanner
         )
     }
 
@@ -250,6 +252,7 @@ class SettingsRepositoryImpl(
             this[PreferenceKeys.SYNCED_DEVICES_JSON] =
                 json.encodeToString(ListSerializer(SyncedDeviceRecord.serializer()), prefs.syncedDevices)
         }
+        this[PreferenceKeys.HIDE_FREE_SPACE_BANNER] = prefs.hideFreeSpaceBanner
     }
 
     private fun decodeSyncedDevices(raw: String?): List<SyncedDeviceRecord> {

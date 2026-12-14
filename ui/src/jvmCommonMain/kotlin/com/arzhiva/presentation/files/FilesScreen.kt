@@ -247,6 +247,7 @@ fun FilesScreen(
     val storageSources by viewModel.storageSources.collectAsStateWithLifecycle()
     val activeChannelId by viewModel.activeChannelId.collectAsStateWithLifecycle()
     val reclaimableBytes by viewModel.reclaimableBytes.collectAsStateWithLifecycle()
+    val hideFreeSpaceBanner by viewModel.hideFreeSpaceBanner.collectAsStateWithLifecycle()
     val nearbyPeers by viewModel.nearbyPeers.collectAsStateWithLifecycle()
     val multiSourceState by viewModel.multiSourceState.collectAsStateWithLifecycle()
     val browsingExternalSource = multiSourceState.activeSource != null &&
@@ -647,6 +648,14 @@ fun FilesScreen(
                             backContentDescription = stringResource(Res.string.common_back),
                             actions = {
                                 if (browsingExternalSource) {
+                                    if (reclaimableBytes > 0L && hideFreeSpaceBanner) {
+                                        ArzhivaGlassIconButton(
+                                            icon = Icons.Filled.CleaningServices,
+                                            contentDescription = "Show Free Space",
+                                            tone = ArzhivaTone.TEAL,
+                                            onClick = { viewModel.setHideFreeSpaceBanner(false) }
+                                        )
+                                    }
                                     ArzhivaGlassIconButton(
                                         icon = Icons.Filled.Search,
                                         contentDescription = stringResource(Res.string.files_search),
@@ -687,6 +696,14 @@ fun FilesScreen(
                                         contentDescription = "Switch View",
                                         onClick = viewModel::toggleViewMode
                                     )
+                                    if (reclaimableBytes > 0L && hideFreeSpaceBanner) {
+                                        ArzhivaGlassIconButton(
+                                            icon = Icons.Filled.CleaningServices,
+                                            contentDescription = "Show Free Space",
+                                            tone = ArzhivaTone.TEAL,
+                                            onClick = { viewModel.setHideFreeSpaceBanner(false) }
+                                        )
+                                    }
                                     ArzhivaGlassIconButton(
                                         icon = Icons.Filled.Search,
                                         contentDescription = stringResource(Res.string.files_search),
@@ -833,6 +850,8 @@ fun FilesScreen(
                                     onOpenNearby = onOpenNearby,
                                     onAddCloud = { showAddCloudDialog = true },
                                     reclaimableLocalBytes = reclaimableBytes,
+                                    hideFreeSpaceBanner = hideFreeSpaceBanner,
+                                    onDismissFreeSpaceBanner = { viewModel.setHideFreeSpaceBanner(true) },
                                     onFreeUpBackedUpSpace = { confirmFreeAllSpace = true }
                                 )
                             } else {
@@ -841,7 +860,7 @@ fun FilesScreen(
                                 onSelect = viewModel::setFilter
                             )
 
-                            if (reclaimableBytes > 0L) {
+                            if (reclaimableBytes > 0L && !hideFreeSpaceBanner) {
                                 ArzhivaInlineBanner(
                                     title = "${Formatters.bytes(reclaimableBytes)} already backed up in Telegram",
                                     subtitle = "Remove local device copies while keeping cloud backups safe.",
@@ -849,6 +868,7 @@ fun FilesScreen(
                                     tone = ArzhivaTone.TEAL,
                                     actionLabel = "Free Space",
                                     onAction = { confirmFreeAllSpace = true },
+                                    onDismiss = { viewModel.setHideFreeSpaceBanner(true) },
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                                 )
                             }

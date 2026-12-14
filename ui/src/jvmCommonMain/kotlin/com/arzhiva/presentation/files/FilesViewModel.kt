@@ -216,6 +216,16 @@ class FilesViewModel(
     val reclaimableBytes: StateFlow<Long> = fileRepository.observeReclaimableBytes()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
+    val hideFreeSpaceBanner: StateFlow<Boolean> = settingsRepository.preferences
+        .map { it.hideFreeSpaceBanner }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setHideFreeSpaceBanner(hidden: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.update { it.copy(hideFreeSpaceBanner = hidden) }
+        }
+    }
+
     val nearbyPeers: StateFlow<List<LocalSendPeer>> =
         (localSendRepository?.state?.map { it.peers } ?: flowOf(emptyList()))
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

@@ -721,6 +721,14 @@ Changes implemented across `shared/.../core/transfer/`, `StorageInspector.kt`, a
     - `desktop/build/deb/arzhiva_2.0.0_amd64.deb`: `130,972,548` bytes
   - Installed `Arzhiva-2.0.0-arm64-v8a-release.apk` onto `SM_S928B` via wireless ADB and relaunched cleanly.
 
+### 38. Dismissible Free Space Banner with Top-Bar Restore & Send Nearby Single Loading Indicator
+- **Dismissible & Restorable Free Space Banner (`shared`, `ui`):**
+  - Added persisted `hideFreeSpaceBanner: Boolean = false` to [UserPreferences.kt](shared/src/commonMain/kotlin/com/arzhiva/domain/model/UserPreferences.kt), [PreferenceKeys.kt](shared/src/commonMain/kotlin/com/arzhiva/data/local/preferences/PreferenceKeys.kt), and [SettingsRepositoryImpl.kt](shared/src/commonMain/kotlin/com/arzhiva/data/repository/SettingsRepositoryImpl.kt), and exposed `hideFreeSpaceBanner` + `setHideFreeSpaceBanner(hidden)` in [FilesViewModel.kt](ui/src/jvmCommonMain/kotlin/com/arzhiva/presentation/files/FilesViewModel.kt).
+  - Wired `onDismiss` (`×` button) on the `"already backed up in Telegram"` `ArzhivaInlineBanner` in both [FilesScreen.kt](ui/src/jvmCommonMain/kotlin/com/arzhiva/presentation/files/FilesScreen.kt) and [MultiSourceFilesBrowser.kt](ui/src/jvmCommonMain/kotlin/com/arzhiva/presentation/files/MultiSourceFilesBrowser.kt); when hidden while reclaimable space exists, a compact teal `CleaningServices` (`Show Free Space`) icon button appears in the `MyData` top bar so the user can bring the banner back in one tap whenever desired.
+- **Single Loading Indicator in Send Nearby Picker (`ui`):**
+  - Fixed overlapping Pull-to-Refresh + centered `CircularProgressIndicator` spinners in `ArzhivaInAppSendPickerDialog` inside [NearbyScreen.kt](ui/src/jvmCommonMain/kotlin/com/arzhiva/presentation/nearby/NearbyScreen.kt) by passing `isRefreshing = pickerState.loading && filteredEntries.isNotEmpty()` to `RefreshableContent` and rendering the centered spinner only when `pickerState.loading && filteredEntries.isEmpty()`.
+
+
 
 
 

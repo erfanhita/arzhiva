@@ -75,4 +75,5 @@ object PreferenceKeys {
     val SYNC_CONFLICT_POLICY = stringPreferencesKey("sync_conflict_policy")
     val PREFERRED_SYNC_CHAT_ID = longPreferencesKey("preferred_sync_chat_id")
     val SYNCED_DEVICES_JSON = stringPreferencesKey("synced_devices_json")
+    val HIDE_FREE_SPACE_BANNER = booleanPreferencesKey("hide_free_space_banner")
 }
