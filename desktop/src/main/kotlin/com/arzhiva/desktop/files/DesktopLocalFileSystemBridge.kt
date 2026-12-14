@@ -88,7 +88,12 @@ class DesktopLocalFileSystemBridge(
             val baseDir = File(mountBase)
             if (baseDir.isDirectory && baseDir.canRead()) {
                 baseDir.listFiles().orEmpty()
-                    .filter { it.isDirectory && it.canRead() && !it.name.startsWith(".") }
+                    .filter { vol ->
+                        vol.isDirectory &&
+                            vol.canRead() &&
+                            !vol.name.startsWith(".") &&
+                            runCatching { vol.canonicalPath }.getOrDefault(vol.absolutePath) != "/"
+                    }
                     .forEach(dirs::add)
             }
         }

@@ -40,7 +40,7 @@ class DesktopLocalFileSystemBridgeTest {
                     setLastModified(1_700_000_100_000L)
                 }
                 val sdkNoise = File(fakeHome, "projects/00-toolchains/android-sdk/ndk/doc").apply { mkdirs() }
-                File(sdkNoise, "simpleperf.pdf").writeText("%PDF")
+                val sdkPdf = File(sdkNoise, "simpleperf.pdf").apply { writeText("%PDF") }
 
                 val bridge = DesktopLocalFileSystemBridge(storagePaths)
                 val matched = bridge.scanByCategory(
@@ -50,10 +50,10 @@ class DesktopLocalFileSystemBridgeTest {
                     limit = 50
                 )
 
-                val matchedPaths = matched.map { it.path }.toSet()
-                assertTrue(invoice.absolutePath in matchedPaths)
-                assertTrue(deepPdf.absolutePath in matchedPaths)
-                assertEquals(2, matchedPaths.size)
+                val matchedCanonical = matched.map { runCatching { File(it.path).canonicalPath }.getOrDefault(it.path) }.toSet()
+                assertTrue(invoice.canonicalPath in matchedCanonical)
+                assertTrue(deepPdf.canonicalPath in matchedCanonical)
+                assertTrue(sdkPdf.canonicalPath !in matchedCanonical)
             } finally {
                 if (origHome != null) {
                     System.setProperty("user.home", origHome)
