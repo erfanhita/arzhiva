@@ -68,7 +68,7 @@ Prebuilt packages are published directly on [GitHub Releases](https://github.com
 
 | Platform | Package Format | Direct Download (`v2.0.0`) | Notes |
 | :--- | :--- | :--- | :--- |
-| **Android (Modern Phones)** | Signed ARM64 APK (`~18.6 MiB`) | [`Arzhiva-2.0.0-arm64-v8a-release.apk`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0-arm64-v8a-release.apk) | Recommended for most Android phones |
+| **Android (Modern Phones)** | Signed ARM64 APK (`~19.4 MiB`) | [`Arzhiva-2.0.0-arm64-v8a-release.apk`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0-arm64-v8a-release.apk) | Recommended for most Android phones |
 | **Android (Universal)** | Signed Universal APK | [`Arzhiva-2.0.0-universal-release.apk`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0-universal-release.apk) | Works on all Android CPU architectures |
 | **Windows (x64)** | Windows Installer (`.msi`) | [`Arzhiva-2.0.0.msi`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0.msi) | Includes bundled playback runtime |
 | **Linux (Universal)** | Portable AppImage | [`Arzhiva-2.0.0-x86_64.AppImage`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0-x86_64.AppImage) | Make executable (`chmod +x`) and run |
@@ -104,7 +104,7 @@ cd arzhiva
 cp .env.example .env
 # Optional: put TELEGRAM_API_ID and TELEGRAM_API_HASH in .env (never commit .env!)
 
-# Run all 387 automated tests across 116 Gradle suites (shared, ui, desktop, android)
+# Run all 421 automated tests across 124 Gradle suites (shared, ui, desktop, android)
 ./gradlew :shared:desktopTest :ui:desktopTest :desktop:test :android:testDebugUnitTest
 
 # Run the Desktop JVM app
@@ -123,12 +123,12 @@ cp .env.example .env
 
 ## Architecture & ADRs
 
-ARZHIVA cleanly separates presentation, business rules, cryptography, and storage adapters across **`928` Kotlin Multiplatform files** (`Presentation -> Domain <- Data`, `0` Clean Architecture violations):
+ARZHIVA cleanly separates presentation, business rules, cryptography, and storage adapters across **`934` Kotlin Multiplatform files** (`Presentation -> Domain <- Data`, `0` Clean Architecture violations):
 
 ```text
 arzhiva/
 ├── shared/                     # KMP core (commonMain, jvmCommonMain, androidMain, desktopMain)
-│   └── .../teledrive/
+│   └── .../arzhiva/
 │       ├── core/               # AES-256-GCM crypto, 512 MiB chunking, SHA-256, LocalSend v2, VPN bypass
 │       ├── domain/             # Pure Kotlin models, StreamingStorageProvider ports, stateless use cases
 │       ├── data/               # Room SQLite v21 + FTS4 unified search, tags, file versions, manifest codecs

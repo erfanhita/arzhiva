@@ -60,7 +60,7 @@
 
 | سیستم‌عامل | فرمت فایل | لینک دانلود مستقیم (`v2.0.0`) | توضیحات |
 | :--- | :--- | :--- | :--- |
-| **اندروید (گوشی‌های جدید)** | فایل APK امضاشده (`arm64-v8a`) | [`Arzhiva-2.0.0-arm64-v8a-release.apk`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0-arm64-v8a-release.apk) | پیشنهادی برای اکثر گوشی‌ها (حجم کم ~۱۸.۶ مگابایت) |
+| **اندروید (گوشی‌های جدید)** | فایل APK امضاشده (`arm64-v8a`) | [`Arzhiva-2.0.0-arm64-v8a-release.apk`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0-arm64-v8a-release.apk) | پیشنهادی برای اکثر گوشی‌ها (حجم کم ~۱۹.۴ مگابایت) |
 | **اندروید (همه دستگاه‌ها)** | فایل APK عمومی (`universal`) | [`Arzhiva-2.0.0-universal-release.apk`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0-universal-release.apk) | سازگار با تمام معماری‌های اندروید |
 | **ویندوز (۶۴ بیتی)** | نصاب ویندوز (`.msi`) | [`Arzhiva-2.0.0.msi`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0.msi) | نصاب آماده همراه با موتور پخش |
 | **لینوکس (عمومی)** | فایل قابل حمل (`.AppImage`) | [`Arzhiva-2.0.0-x86_64.AppImage`](https://github.com/erfanhita/arzhiva/releases/download/v2.0.0/Arzhiva-2.0.0-x86_64.AppImage) | بدون نیاز به نصب (`chmod +x`) |
@@ -90,8 +90,8 @@
 
 ## پشت صحنه فنی و معماری
 
-- **هسته واحد `Kotlin Multiplatform` در `928` فایل (`Clean Architecture`):** جداسازی کامل `Presentation -> Domain <- Data` با `۰` نقض وابستگی و `6` منبع ذخیره‌سازی پشت قرارداد واحد `StreamingStorageProvider`.
-- **`5` سند تصمیم معماری ([`docs/adr/`](./adr/)) و `387` تست خودکار در `116` مجموعه Gradle:** پوشش کامل مهاجرت Room v21، جستجوی آفلاین FTS4، انتقال بین منابع، LocalSend v2 و بای‌پس VPN.
+- **هسته واحد `Kotlin Multiplatform` در `934` فایل (`Clean Architecture`):** جداسازی کامل `Presentation -> Domain <- Data` با `۰` نقض وابستگی و `6` منبع ذخیره‌سازی پشت قرارداد واحد `StreamingStorageProvider`.
+- **`5` سند تصمیم معماری ([`docs/adr/`](./adr/)) و `421` تست خودکار در `124` مجموعه Gradle:** پوشش کامل مهاجرت Room v21، جستجوی آفلاین FTS4، انتقال بین منابع، LocalSend v2 و بای‌پس VPN.
 
 ---
 
