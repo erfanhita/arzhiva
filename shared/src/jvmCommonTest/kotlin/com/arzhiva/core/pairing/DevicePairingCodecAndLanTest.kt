@@ -3,6 +3,7 @@ package com.arzhiva.core.pairing
 import com.arzhiva.core.crypto.PassphraseKdf
 import com.arzhiva.core.crypto.StreamCrypto
 import com.arzhiva.domain.pairing.DevicePairingPayload
+import com.arzhiva.domain.pairing.SyncedCloudSourcePayload
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -119,5 +120,60 @@ class DevicePairingCodecAndLanTest {
         } finally {
             service.stopHost()
         }
+    }
+
+    @Test
+    fun `pairing token v2 gzip round-trips Google Drive and S3 clouds without Telegram`() {
+        val payload = DevicePairingPayload(
+            version = 2,
+            sourceDeviceName = "Galaxy-S24",
+            apiId = 0,
+            apiHash = "",
+            cloudSources = listOf(
+                SyncedCloudSourcePayload(
+                    id = "gdrive:acc1",
+                    type = "GOOGLE_DRIVE",
+                    displayName = "Google Drive (user@example.com)",
+                    rootPath = "",
+                    isEnabled = true,
+                    secretJson = """{"clientId":"123.apps.googleusercontent.com","refreshToken":"1//test-refresh-token","accountEmail":"user@example.com","useFullDriveScope":false}"""
+                ),
+                SyncedCloudSourcePayload(
+                    id = "s3:arvan",
+                    type = "S3",
+                    displayName = "Arvan S3",
+                    endpoint = "https://s3.ir-thr-at1.arvanstorage.ir",
+                    isEnabled = true,
+                    secretJson = """{"accessKey":"AKIA","secretKey":"SECRET","bucket":"backup"}"""
+                )
+            ),
+            createdAtEpochMs = 1730000000000L
+        )
+        val token = codec.encode(payload, "654321".toCharArray())
+        assertTrue(token.startsWith(DevicePairingCodec.TOKEN_PREFIX))
+        val decoded = codec.decode(token, "654321".toCharArray())
+        assertNotNull(decoded)
+        assertEquals(payload, decoded)
+        assertEquals(2, decoded!!.cloudSources.size)
+        assertEquals("GOOGLE_DRIVE", decoded.cloudSources[0].type)
+        assertNull(codec.decode(token, "111111".toCharArray()))
+    }
+
+    @Test
+    fun `generatePin always returns 6 ASCII digits even under Persian locale and normalizePin converts Persian digits`() {
+        val previousLocale = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("fa-IR"))
+            val service = LanPairingService()
+            repeat(20) {
+                val pin = service.generatePin()
+                assertTrue("Expected 6 ASCII digits, got '$pin'", pin.matches(Regex("[0-9]{6}")))
+            }
+        } finally {
+            java.util.Locale.setDefault(previousLocale)
+        }
+        assertEquals("869271", DevicePairingCodec.normalizePin("۸۶۹ ۲۷۱"))
+        assertEquals("123456", DevicePairingCodec.normalizePin("١٢٣٤٥٦"))
+        assertEquals("904512", DevicePairingCodec.normalizePin("904-512"))
     }
 }

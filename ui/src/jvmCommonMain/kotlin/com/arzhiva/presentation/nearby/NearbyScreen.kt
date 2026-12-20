@@ -43,7 +43,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,8 +120,59 @@ import com.arzhiva.presentation.platform.system.LocalPermissionRequester
 import com.arzhiva.presentation.platform.system.LocalPlatformCapabilities
 import com.arzhiva.presentation.platform.system.LocalSystemScreens
 import com.arzhiva.presentation.common.UiText
+import com.arzhiva.presentation.pairing.ShareDevicePairingDialog
+import com.arzhiva.resources.nearby_sync_devices_cta
+import com.arzhiva.resources.nearby_looking_devices
+import com.arzhiva.resources.nearby_no_devices_yet
+import com.arzhiva.resources.nearby_subtitle_ready
+import com.arzhiva.resources.nearby_subtitle_wifi
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import com.arzhiva.resources.Res
+import com.arzhiva.resources.common_allow_storage_access
+import com.arzhiva.resources.common_back
+import com.arzhiva.resources.common_browse_folders
+import com.arzhiva.resources.common_cancel
+import com.arzhiva.resources.common_close
+import com.arzhiva.resources.common_connect
+import com.arzhiva.resources.common_connect_by_ip
+import com.arzhiva.resources.common_done
+import com.arzhiva.resources.common_enter_ip
+import com.arzhiva.resources.common_filter_files_hint
+import com.arzhiva.resources.common_ip_address
+import com.arzhiva.resources.common_no_files_here
+import com.arzhiva.resources.common_open
+import com.arzhiva.resources.common_options
+import com.arzhiva.resources.common_port
+import com.arzhiva.resources.common_received_files
+import com.arzhiva.resources.common_refresh_files
+import com.arzhiva.resources.common_save
+import com.arzhiva.resources.common_scan_again
+import com.arzhiva.resources.common_send_files
+import com.arzhiva.resources.common_system_picker
+import com.arzhiva.resources.common_tap_to_open_file
+import com.arzhiva.resources.nav_send_nearby
+import com.arzhiva.resources.nearby_auto_accept
+import com.arzhiva.resources.nearby_auto_accept_desc
+import com.arzhiva.resources.nearby_desktop_download_desc
+import com.arzhiva.resources.nearby_desktop_download_title
+import com.arzhiva.resources.nearby_desktop_open_site
+import com.arzhiva.resources.nearby_device_name_field
+import com.arzhiva.resources.nearby_device_name_label
+import com.arzhiva.resources.nearby_device_name_title
+import com.arzhiva.resources.nearby_incoming_save_to
+import com.arzhiva.resources.nearby_lan_blocked
+import com.arzhiva.resources.nearby_open_other_hint
+import com.arzhiva.resources.nearby_options_title
+import com.arzhiva.resources.nearby_recent_transfers
+import com.arzhiva.resources.nearby_save_folder_label
+import com.arzhiva.resources.nearby_save_received_to
+import com.arzhiva.resources.nearby_saved_in
+import com.arzhiva.resources.nearby_scan_cd
+import com.arzhiva.resources.nearby_send_to_device
+import com.arzhiva.resources.nearby_send_to_peer
+import com.arzhiva.resources.nearby_this_device_ip
+import com.arzhiva.resources.nearby_this_device_wifi
 
 /**
  * Send Nearby — simple, instant Wi-Fi file sharing between phones and computers on the same Wi-Fi.
@@ -145,6 +199,7 @@ fun NearbyScreen(
     var showManualConnect by remember { mutableStateOf(false) }
     var showDestinationPicker by remember { mutableStateOf(false) }
     var showAliasDialog by remember { mutableStateOf(false) }
+    var showPairDialog by remember { mutableStateOf(false) }
     var batchFilesToOpen by remember { mutableStateOf<List<String>?>(null) }
 
     val triggerScanWithPermission: () -> Unit = {
@@ -173,6 +228,10 @@ fun NearbyScreen(
             delay(if (state.peers.isEmpty()) 12_000L else 25_000L)
             viewModel.scanPeers()
         }
+    }
+
+    if (showPairDialog) {
+        ShareDevicePairingDialog(onDismiss = { showPairDialog = false })
     }
 
     if (showOptions) {
@@ -303,19 +362,22 @@ fun NearbyScreen(
         snackbarHost = { BottomBarSnackbarHost(snackbarHostState) },
         topBar = {
             ArzhivaTopBar(
-                title = "Send Nearby",
-                subtitle = if (state.receivingEnabled) "Ready · Same Wi-Fi" else "Same Wi-Fi",
+                title = stringResource(Res.string.nav_send_nearby),
+                subtitle = stringResource(
+                    if (state.receivingEnabled) Res.string.nearby_subtitle_ready
+                    else Res.string.nearby_subtitle_wifi
+                ),
                 onBack = onBack,
                 actions = {
                     ArzhivaGlassIconButton(
                         icon = Icons.Filled.Refresh,
-                        contentDescription = "Scan for devices",
+                        contentDescription = stringResource(Res.string.nearby_scan_cd),
                         onClick = triggerScanWithPermission,
                         tone = ArzhivaTone.TEAL
                     )
                     ArzhivaGlassIconButton(
                         icon = Icons.Filled.Settings,
-                        contentDescription = "Options",
+                        contentDescription = stringResource(Res.string.common_options),
                         onClick = { showOptions = true }
                     )
                 }
@@ -425,6 +487,93 @@ fun NearbyScreen(
                         )
                     }
                 }
+
+                item(key = "nearby-desktop-website") {
+                    DesktopAppWebsiteCard(
+                        onOpenSyncDevices = { showPairDialog = true }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopAppWebsiteCard(
+    onOpenSyncDevices: () -> Unit
+) {
+    val palette = LocalArzhivaPalette.current
+    val uriHandler = LocalUriHandler.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val siteUrl = if (isRtl) {
+        "https://erfanhita.com/fa/projects/arzhiva/"
+    } else {
+        "https://erfanhita.com/projects/arzhiva/"
+    }
+    ArzhivaGlassSurface(
+        variant = ArzhivaGlassVariant.ELEVATED,
+        shape = RoundedCornerShape(ArzhivaSpacing.RadiusCard),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.telemetryCobaltSubtle),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Devices,
+                        contentDescription = null,
+                        tint = palette.telemetryCobalt,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(Res.string.nearby_desktop_download_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.inkPrimary
+                    )
+                    Text(
+                        text = stringResource(Res.string.nearby_desktop_download_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.inkSecondary
+                    )
+                }
+            }
+            Text(
+                text = "\u2066erfanhita.com\u2069",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.inkTertiary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ArzhivaSecondaryButton(
+                    text = stringResource(Res.string.nearby_sync_devices_cta),
+                    icon = Icons.Filled.Devices,
+                    onClick = onOpenSyncDevices,
+                    modifier = Modifier.weight(1f)
+                )
+                ArzhivaPrimaryButton(
+                    text = stringResource(Res.string.nearby_desktop_open_site),
+                    onClick = { runCatching { uriHandler.openUri(siteUrl) } },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -538,7 +687,7 @@ private fun ReceiveCard(
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Incoming files save to",
+                            text = stringResource(Res.string.nearby_incoming_save_to),
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.inkSecondary
                         )
@@ -556,7 +705,7 @@ private fun ReceiveCard(
             if (state.localAddresses.isNotEmpty()) {
                 val primaryIp = state.localAddresses.first()
                 Text(
-                    text = "This device on Wi-Fi: $primaryIp:${state.port}",
+                    text = stringResource(Res.string.nearby_this_device_wifi, primaryIp, state.port),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = palette.inkSecondary
                 )
@@ -565,9 +714,9 @@ private fun ReceiveCard(
             if (state.vpnActive) {
                 ArzhivaBadgeChip(
                     text = if (state.vpnBlockingLan) {
-                        "VPN blocking local Wi-Fi · Allow LAN in VPN"
+                        "Local Wi-Fi blocked · Allow LAN in network settings"
                     } else {
-                        "VPN active · Direct Wi-Fi bypass on"
+                        "Direct Wi-Fi mode active"
                     },
                     tone = if (state.vpnBlockingLan) ArzhivaTone.AMBER else ArzhivaTone.TEAL
                 )
@@ -630,7 +779,7 @@ private fun SendToDevicesCard(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             ArzhivaSectionHeader(
-                title = "Send to Device",
+                title = stringResource(Res.string.nearby_send_to_device),
                 trailing = {
                     ArzhivaBadgeChip(
                         text = if (scanning) "Searching…" else "${peers.size} nearby",
@@ -641,7 +790,7 @@ private fun SendToDevicesCard(
 
             if (vpnBlockingLan) {
                 ArzhivaBadgeChip(
-                    text = "VPN blocks local Wi-Fi — enable Allow LAN in your VPN app",
+                    text = stringResource(Res.string.nearby_lan_blocked),
                     tone = ArzhivaTone.AMBER
                 )
             }
@@ -669,14 +818,17 @@ private fun SendToDevicesCard(
                         )
                     }
                     Text(
-                        text = if (scanning) "Looking for devices…" else "No devices found yet",
+                        text = stringResource(
+                            if (scanning) Res.string.nearby_looking_devices
+                            else Res.string.nearby_no_devices_yet
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.inkPrimary,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Open ARZHIVA on another phone or computer on the same Wi-Fi.",
+                        text = stringResource(Res.string.nearby_open_other_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary,
                         textAlign = TextAlign.Center
@@ -684,12 +836,12 @@ private fun SendToDevicesCard(
                     Spacer(Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ArzhivaPrimaryButton(
-                            text = "Scan Again",
+                            text = stringResource(Res.string.common_scan_again),
                             icon = Icons.Filled.Refresh,
                             onClick = onScan
                         )
                         ArzhivaSecondaryButton(
-                            text = "Enter IP",
+                            text = stringResource(Res.string.common_enter_ip),
                             icon = Icons.Filled.Add,
                             onClick = onManualConnect
                         )
@@ -746,7 +898,7 @@ private fun SendToDevicesCard(
                                     )
                                 }
                                 ArzhivaPrimaryButton(
-                                    text = "Send Files",
+                                    text = stringResource(Res.string.common_send_files),
                                     icon = Icons.Filled.Upload,
                                     onClick = { onSendFiles(peer) },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
@@ -776,7 +928,7 @@ private fun TransfersCard(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ArzhivaSectionHeader(title = "Recent Transfers")
+            ArzhivaSectionHeader(title = stringResource(Res.string.nearby_recent_transfers))
             transfers.take(8).forEach { item ->
                 val canOpen = item.isIncoming &&
                     item.status == LocalSendTransferStatus.COMPLETED &&
@@ -824,7 +976,7 @@ private fun TransfersCard(
                             )
                             item.destinationLabel?.takeIf { it.isNotBlank() && item.isIncoming }?.let { savedWhere ->
                                 Text(
-                                    text = "Saved in: $savedWhere",
+                                    text = stringResource(Res.string.nearby_saved_in, savedWhere),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = palette.inkSecondary,
                                     maxLines = 1,
@@ -843,7 +995,7 @@ private fun TransfersCard(
                         }
                         if (item.status == LocalSendTransferStatus.TRANSFERRING) {
                             ArzhivaSecondaryButton(
-                                text = "Cancel",
+                                text = stringResource(Res.string.common_cancel),
                                 onClick = { onCancel(item.sessionId) }
                             )
                         } else {
@@ -853,7 +1005,7 @@ private fun TransfersCard(
                             ) {
                                 if (canOpen) {
                                     ArzhivaBadgeChip(
-                                        text = "Open",
+                                        text = stringResource(Res.string.common_open),
                                         tone = ArzhivaTone.TEAL
                                     )
                                 }
@@ -902,10 +1054,10 @@ private fun NearbyOptionsDialog(
         is LocalSendDestination.StorageSourceTarget -> dest.label
     }
     ArzhivaGlassDialog(
-        title = "Send Nearby Options",
+        title = stringResource(Res.string.nearby_options_title),
         onDismissRequest = onDismiss,
         actions = {
-            ArzhivaSecondaryButton(text = "Done", onClick = onDismiss)
+            ArzhivaSecondaryButton(text = stringResource(Res.string.common_done), onClick = onDismiss)
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -916,12 +1068,12 @@ private fun NearbyOptionsDialog(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Auto-Accept Files",
+                        text = stringResource(Res.string.nearby_auto_accept),
                         style = MaterialTheme.typography.titleSmall,
                         color = palette.inkPrimary
                     )
                     Text(
-                        text = "Save incoming files without asking",
+                        text = stringResource(Res.string.nearby_auto_accept_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
@@ -935,19 +1087,19 @@ private fun NearbyOptionsDialog(
             HorizontalDivider(color = palette.borderHairline)
 
             ArzhivaSecondaryButton(
-                text = "Device Name: ${state.deviceAlias}",
+                text = stringResource(Res.string.nearby_device_name_label, state.deviceAlias),
                 icon = Icons.Filled.Edit,
                 onClick = onEditAlias,
                 modifier = Modifier.fillMaxWidth()
             )
             ArzhivaSecondaryButton(
-                text = "Save Folder: ${state.resolvedDestinationPath.ifBlank { destLabel }}",
+                text = stringResource(Res.string.nearby_save_folder_label, state.resolvedDestinationPath.ifBlank { destLabel }),
                 icon = Icons.Filled.FolderOpen,
                 onClick = onPickDestination,
                 modifier = Modifier.fillMaxWidth()
             )
             ArzhivaSecondaryButton(
-                text = "Connect by IP Address",
+                text = stringResource(Res.string.common_connect_by_ip),
                 icon = Icons.Filled.Add,
                 onClick = onManualConnect,
                 modifier = Modifier.fillMaxWidth()
@@ -975,7 +1127,7 @@ private fun NearbyOptionsDialog(
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Incoming files save to",
+                            text = stringResource(Res.string.nearby_incoming_save_to),
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.inkSecondary
                         )
@@ -998,7 +1150,7 @@ private fun NearbyOptionsDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "This device IP",
+                        text = stringResource(Res.string.nearby_this_device_ip),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
@@ -1021,13 +1173,13 @@ private fun ManualPeerDialog(
     var ip by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("53317") }
     ArzhivaGlassDialog(
-        title = "Connect by IP Address",
+        title = stringResource(Res.string.common_connect_by_ip),
         onDismissRequest = onDismiss,
         actions = {
-            ArzhivaSecondaryButton(text = "Cancel", onClick = onDismiss)
+            ArzhivaSecondaryButton(text = stringResource(Res.string.common_cancel), onClick = onDismiss)
             Spacer(Modifier.width(8.dp))
             ArzhivaPrimaryButton(
-                text = "Connect",
+                text = stringResource(Res.string.common_connect),
                 enabled = ip.isNotBlank(),
                 onClick = { onConnect(ip, port) }
             )
@@ -1038,14 +1190,14 @@ private fun ManualPeerDialog(
                 value = ip,
                 onValueChange = { ip = it },
                 placeholder = "192.168.1.42",
-                label = "IP Address",
+                label = stringResource(Res.string.common_ip_address),
                 forceLtrInput = true
             )
             ArzhivaGlassTextField(
                 value = port,
                 onValueChange = { port = it },
                 placeholder = "53317",
-                label = "Port",
+                label = stringResource(Res.string.common_port),
                 forceLtrInput = true
             )
         }
@@ -1062,10 +1214,10 @@ private fun DestinationPickerDialog(
 ) {
     val palette = LocalArzhivaPalette.current
     ArzhivaGlassDialog(
-        title = "Save Received Files To",
+        title = stringResource(Res.string.nearby_save_received_to),
         onDismissRequest = onDismiss,
         actions = {
-            ArzhivaSecondaryButton(text = "Close", onClick = onDismiss)
+            ArzhivaSecondaryButton(text = stringResource(Res.string.common_close), onClick = onDismiss)
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1150,13 +1302,13 @@ private fun AliasEditDialog(
 ) {
     var alias by remember { mutableStateOf(initialAlias) }
     ArzhivaGlassDialog(
-        title = "Device Name",
+        title = stringResource(Res.string.nearby_device_name_title),
         onDismissRequest = onDismiss,
         actions = {
-            ArzhivaSecondaryButton(text = "Cancel", onClick = onDismiss)
+            ArzhivaSecondaryButton(text = stringResource(Res.string.common_cancel), onClick = onDismiss)
             Spacer(Modifier.width(8.dp))
             ArzhivaPrimaryButton(
-                text = "Save",
+                text = stringResource(Res.string.common_save),
                 enabled = alias.isNotBlank(),
                 onClick = { onSave(alias) }
             )
@@ -1166,7 +1318,7 @@ private fun AliasEditDialog(
             value = alias,
             onValueChange = { alias = it },
             placeholder = "ARZHIVA",
-            label = "Name shown to nearby devices"
+            label = stringResource(Res.string.nearby_device_name_field)
         )
     }
 }
@@ -1201,7 +1353,7 @@ private fun ArzhivaInAppSendPickerDialog(
     }
 
     ArzhivaGlassDialog(
-        title = "Send to ${pickerState.targetPeer.alias}",
+        title = stringResource(Res.string.nearby_send_to_peer, pickerState.targetPeer.alias),
         subtitle = if (pickerState.selectedCount > 0) {
             "${pickerState.selectedCount} selected · ${Formatters.bytes(pickerState.selectedTotalBytes)}"
         } else {
@@ -1211,7 +1363,7 @@ private fun ArzhivaInAppSendPickerDialog(
         onDismissRequest = onDismiss,
         actions = {
             ArzhivaSecondaryButton(
-                text = "System Picker",
+                text = stringResource(Res.string.common_system_picker),
                 onClick = onUseSystemPicker
             )
             Spacer(Modifier.width(8.dp))
@@ -1318,7 +1470,7 @@ private fun ArzhivaInAppSendPickerDialog(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(Res.string.common_back),
                             tint = palette.inkPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1342,13 +1494,13 @@ private fun ArzhivaInAppSendPickerDialog(
                 ArzhivaGlassTextField(
                     value = pickerState.searchQuery,
                     onValueChange = onQueryChange,
-                    placeholder = "Filter files by name…",
+                    placeholder = stringResource(Res.string.common_filter_files_hint),
                     label = null,
                     modifier = Modifier.weight(1f)
                 )
                 ArzhivaGlassIconButton(
                     icon = Icons.Filled.Refresh,
-                    contentDescription = "Refresh files",
+                    contentDescription = stringResource(Res.string.common_refresh_files),
                     tone = ArzhivaTone.TEAL,
                     onClick = { if (!pickerState.loading) onRefresh() }
                 )
@@ -1389,7 +1541,7 @@ private fun ArzhivaInAppSendPickerDialog(
                                 textAlign = TextAlign.Center
                             )
                             ArzhivaPrimaryButton(
-                                text = "Allow Storage Access",
+                                text = stringResource(Res.string.common_allow_storage_access),
                                 onClick = onGrantPermission
                             )
                         }
@@ -1405,7 +1557,7 @@ private fun ArzhivaInAppSendPickerDialog(
                         ) {
                             ArzhivaEmptyState(
                                 icon = Icons.Outlined.Folder,
-                                title = "No files here",
+                                title = stringResource(Res.string.common_no_files_here),
                                 description = if (isLocalSource && pickerState.category != DeviceFileCategory.FOLDERS) {
                                     "Try another category or switch to Folders."
                                 } else {
@@ -1414,7 +1566,7 @@ private fun ArzhivaInAppSendPickerDialog(
                             )
                             if (isLocalSource && pickerState.category != DeviceFileCategory.FOLDERS) {
                                 ArzhivaSecondaryButton(
-                                    text = "Browse Folders",
+                                    text = stringResource(Res.string.common_browse_folders),
                                     onClick = { onSelectCategory(DeviceFileCategory.FOLDERS) }
                                 )
                             }
@@ -1587,11 +1739,11 @@ private fun ReceivedFilesPickerDialog(
 ) {
     val palette = LocalArzhivaPalette.current
     ArzhivaGlassDialog(
-        title = "Received Files",
-        subtitle = "Tap a file to open it",
+        title = stringResource(Res.string.common_received_files),
+        subtitle = stringResource(Res.string.common_tap_to_open_file),
         onDismissRequest = onDismiss,
         actions = {
-            ArzhivaSecondaryButton(text = "Close", onClick = onDismiss)
+            ArzhivaSecondaryButton(text = stringResource(Res.string.common_close), onClick = onDismiss)
         }
     ) {
         LazyColumn(

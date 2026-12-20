@@ -28,6 +28,7 @@ kotlin {
                 implementation(libs.zip4j)
                 implementation(libs.commons.compress)
                 implementation(libs.xz)
+                api(libs.coil.network.ktor3)
             }
         }
         named("androidMain") {

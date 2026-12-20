@@ -71,6 +71,25 @@ import com.arzhiva.resources.settings_restore_encryption_key
 import com.arzhiva.resources.settings_save_backup
 import com.arzhiva.resources.settings_stored_unencrypted_never_put
 import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_close
+import com.arzhiva.resources.set_key_also_delete_locked
+import com.arzhiva.resources.set_key_delete_all_title
+import com.arzhiva.resources.common_delete
+import com.arzhiva.resources.set_key_clear_btn
+import com.arzhiva.resources.set_key_clear_turn_off
+import com.arzhiva.resources.set_key_clear_warning
+import com.arzhiva.resources.set_key_delete_all_btn
+import com.arzhiva.resources.set_key_delete_locked_one
+import com.arzhiva.resources.set_key_delete_tg
+import com.arzhiva.resources.set_key_locked_subtitle
+import com.arzhiva.resources.set_key_locked_title
+import com.arzhiva.resources.set_key_new_btn
+import com.arzhiva.resources.set_key_new_passphrase
+import com.arzhiva.resources.set_key_none_found
+import com.arzhiva.resources.set_key_replace_btn
+import com.arzhiva.resources.set_key_replace_subtitle
+import com.arzhiva.resources.set_key_scanning
+import com.arzhiva.resources.set_replace_reset_key
 
 @Composable
 fun KeyBackupDialog(
@@ -289,9 +308,9 @@ fun LockedFilesDialog(
 
     if (confirmDeleteAll) {
         ConfirmDialog(
-            title = "Delete all ${files.size} locked file${if (files.size == 1) "" else "s"}?",
+            title = stringResource(Res.string.set_key_delete_all_title, files.size),
             message = "This permanently deletes these unreadable encrypted files from your Telegram drive. They cannot be recovered.",
-            confirmLabel = "Delete from Telegram",
+            confirmLabel = stringResource(Res.string.set_key_delete_tg),
             destructive = true,
             onConfirm = {
                 confirmDeleteAll = false
@@ -303,9 +322,9 @@ fun LockedFilesDialog(
 
     pendingDeleteOne?.let { target ->
         ConfirmDialog(
-            title = "Delete locked file?",
+            title = stringResource(Res.string.set_key_delete_locked_one),
             message = "\"${target.fileName}\" (${Formatters.bytes(target.sizeBytes)}) will be permanently deleted from your Telegram drive.",
-            confirmLabel = "Delete",
+            confirmLabel = stringResource(Res.string.common_delete),
             destructive = true,
             onConfirm = {
                 pendingDeleteOne = null
@@ -317,17 +336,17 @@ fun LockedFilesDialog(
 
     ArzhivaGlassDialog(
         onDismissRequest = onDismiss,
-        title = "Locked encrypted files",
-        subtitle = "Files encrypted with another or missing key cannot be opened until that key is restored, or you can delete them from Telegram.",
+        title = stringResource(Res.string.set_key_locked_title),
+        subtitle = stringResource(Res.string.set_key_locked_subtitle),
         actions = {
             ArzhivaSecondaryButton(
-                text = "Close",
+                text = stringResource(Res.string.common_close),
                 onClick = onDismiss
             )
             if (files.isNotEmpty()) {
                 Spacer(Modifier.width(10.dp))
                 ArzhivaSecondaryButton(
-                    text = "Delete all (${files.size})",
+                    text = stringResource(Res.string.set_key_delete_all_btn, files.size),
                     tone = ArzhivaTone.DANGER,
                     enabled = !working && !loading,
                     onClick = { confirmDeleteAll = true }
@@ -348,7 +367,7 @@ fun LockedFilesDialog(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Scanning Telegram drive for locked files...",
+                        text = stringResource(Res.string.set_key_scanning),
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.inkSecondary
                     )
@@ -362,7 +381,7 @@ fun LockedFilesDialog(
                     accentBorder = true
                 ) {
                     Text(
-                        text = "No locked encrypted files found on this drive.",
+                        text = stringResource(Res.string.set_key_none_found),
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.inkPrimary,
                         modifier = Modifier.padding(12.dp)
@@ -422,7 +441,7 @@ fun LockedFilesDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Delete,
-                                        contentDescription = "Delete locked file",
+                                        contentDescription = stringResource(Res.string.set_key_delete_locked_one),
                                         tint = palette.statusDanger,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -456,8 +475,8 @@ fun ResetEncryptionKeyDialog(
 
     ArzhivaGlassDialog(
         onDismissRequest = onDismiss,
-        title = "Replace or reset encryption key",
-        subtitle = "Files encrypted with an old key cannot be decrypted after replacing or clearing it.",
+        title = stringResource(Res.string.set_replace_reset_key),
+        subtitle = stringResource(Res.string.set_key_replace_subtitle),
         actions = {
             ArzhivaSecondaryButton(
                 text = stringResource(Res.string.common_cancel),
@@ -466,14 +485,14 @@ fun ResetEncryptionKeyDialog(
             Spacer(Modifier.width(10.dp))
             if (replaceWithNew) {
                 ArzhivaPrimaryButton(
-                    text = "Replace key",
+                    text = stringResource(Res.string.set_key_replace_btn),
                     enabled = canSubmit,
                     loading = working,
                     onClick = { onConfirm(passphrase, hint.trim(), deleteLocked) }
                 )
             } else {
                 ArzhivaSecondaryButton(
-                    text = "Clear key",
+                    text = stringResource(Res.string.set_key_clear_btn),
                     tone = ArzhivaTone.DANGER,
                     enabled = canSubmit,
                     onClick = { onConfirm(null, "", deleteLocked) }
@@ -488,13 +507,13 @@ fun ResetEncryptionKeyDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     ArzhivaSecondaryButton(
-                        text = "New key",
+                        text = stringResource(Res.string.set_key_new_btn),
                         tone = if (replaceWithNew) ArzhivaTone.TEAL else ArzhivaTone.NEUTRAL,
                         onClick = { replaceWithNew = true },
                         modifier = Modifier.weight(1f)
                     )
                     ArzhivaSecondaryButton(
-                        text = "Clear & turn off",
+                        text = stringResource(Res.string.set_key_clear_turn_off),
                         tone = if (!replaceWithNew) ArzhivaTone.DANGER else ArzhivaTone.NEUTRAL,
                         onClick = { replaceWithNew = false },
                         modifier = Modifier.weight(1f)
@@ -505,8 +524,8 @@ fun ResetEncryptionKeyDialog(
                     ArzhivaGlassTextField(
                         value = passphrase,
                         onValueChange = { passphrase = it },
-                        placeholder = "New recovery passphrase",
-                        label = "New recovery passphrase",
+                        placeholder = stringResource(Res.string.set_key_new_passphrase),
+                        label = stringResource(Res.string.set_key_new_passphrase),
                         leadingIcon = Icons.Outlined.Key,
                         isError = tooShort,
                         supportingText = if (tooShort) {
@@ -555,7 +574,7 @@ fun ResetEncryptionKeyDialog(
                         shape = RoundedCornerShape(ArzhivaSpacing.RadiusControl)
                     ) {
                         Text(
-                            text = "This removes the encryption key from this device, deletes the cloud key backup from Telegram, and turns off upload encryption.",
+                            text = stringResource(Res.string.set_key_clear_warning),
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.statusDanger,
                             modifier = Modifier.padding(12.dp)
@@ -578,7 +597,7 @@ fun ResetEncryptionKeyDialog(
                             )
                         )
                         Text(
-                            text = "Also permanently delete $lockedFileCount locked encrypted file${if (lockedFileCount == 1) "" else "s"} from Telegram",
+                            text = stringResource(Res.string.set_key_also_delete_locked, lockedFileCount),
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.inkPrimary,
                             modifier = Modifier.weight(1f)

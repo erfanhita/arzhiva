@@ -100,10 +100,36 @@ import com.arzhiva.presentation.navigation.TopLevelDestination
 import com.arzhiva.presentation.settings.SettingsSectionType
 import com.arzhiva.resources.Res
 import com.arzhiva.resources.app_name
+import com.arzhiva.resources.common_search
+import com.arzhiva.resources.nav_archived
+import com.arzhiva.resources.nav_backup_and_sync
+import com.arzhiva.resources.nav_clouds_and_drives
+import com.arzhiva.resources.nav_clouds_and_drives_caps
+import com.arzhiva.resources.nav_favorites
+import com.arzhiva.resources.nav_group_collections
+import com.arzhiva.resources.nav_group_operations
+import com.arzhiva.resources.nav_group_system
+import com.arzhiva.resources.nav_group_workspace
+import com.arzhiva.resources.nav_hidden
 import com.arzhiva.resources.nav_home
+import com.arzhiva.resources.nav_lan_qr_pairing
 import com.arzhiva.resources.nav_my_data
+import com.arzhiva.resources.nav_offline_files
+import com.arzhiva.resources.nav_send_nearby
 import com.arzhiva.resources.nav_settings
+import com.arzhiva.resources.nav_sync_phone_pc
 import com.arzhiva.resources.nav_transfers
+import com.arzhiva.resources.nav_trash
+import com.arzhiva.resources.home_status_connecting
+import com.arzhiva.resources.home_status_unreachable
+import com.arzhiva.resources.status_local_ready
+import com.arzhiva.resources.status_mtproto_connected
+import com.arzhiva.resources.status_offline_vault
+import com.arzhiva.resources.status_reconnecting
+import com.arzhiva.resources.status_sign_in_needed
+import com.arzhiva.resources.status_sources_ready
+import com.arzhiva.resources.status_syncing_index
+import com.arzhiva.resources.source_this_device
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -215,12 +241,12 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "CLOUDS & DRIVES",
+                                text = stringResource(Res.string.nav_clouds_and_drives_caps),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = palette.inkTertiary
                             )
                             Text(
-                                text = appState.activeSourceName ?: appState.activeDriveName ?: "This Device",
+                                text = appState.activeSourceName ?: appState.activeDriveName ?: stringResource(Res.string.source_this_device),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = palette.inkPrimary,
                                 maxLines = 1,
@@ -242,7 +268,7 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    SidebarGroupLabel("WORKSPACE")
+                    SidebarGroupLabel(stringResource(Res.string.nav_group_workspace))
                     SidebarNavItem(
                         label = stringResource(Res.string.nav_home),
                         icon = Icons.Outlined.Home,
@@ -258,14 +284,14 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                         onClick = { onNavigateRoute(Route.Files()) }
                     )
                     SidebarNavItem(
-                        label = "Search",
+                        label = stringResource(Res.string.common_search),
                         icon = Icons.Outlined.Search,
                         selectedIcon = Icons.Filled.Search,
                         selected = currentDestination?.hasRoute(Route.Search::class) == true,
                         onClick = { onNavigateRoute(Route.Search) }
                     )
                     SidebarNavItem(
-                        label = "Send Nearby",
+                        label = stringResource(Res.string.nav_send_nearby),
                         icon = Icons.Outlined.Devices,
                         selectedIcon = Icons.Filled.Devices,
                         selected = currentDestination?.hasRoute(Route.Nearby::class) == true,
@@ -273,7 +299,7 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                     )
 
                     Spacer(Modifier.height(8.dp))
-                    SidebarGroupLabel("OPERATIONS")
+                    SidebarGroupLabel(stringResource(Res.string.nav_group_operations))
                     SidebarNavItem(
                         label = stringResource(Res.string.nav_transfers),
                         icon = Icons.Outlined.SwapVert,
@@ -283,7 +309,7 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                         onClick = { onNavigateRoute(Route.Transfers) }
                     )
                     SidebarNavItem(
-                        label = "Backup & Sync",
+                        label = stringResource(Res.string.nav_backup_and_sync),
                         icon = Icons.Outlined.CloudSync,
                         selectedIcon = Icons.Filled.CloudSync,
                         selected = currentDestination?.hasRoute(Route.SettingsSection::class) == true &&
@@ -293,7 +319,7 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                         }
                     )
                     SidebarNavItem(
-                        label = "Clouds & Drives",
+                        label = stringResource(Res.string.nav_clouds_and_drives),
                         icon = Icons.Outlined.Storage,
                         selectedIcon = Icons.Filled.Storage,
                         selected = currentDestination?.hasRoute(Route.Channels::class) == true,
@@ -301,16 +327,16 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                     )
 
                     Spacer(Modifier.height(8.dp))
-                    SidebarGroupLabel("COLLECTIONS")
+                    SidebarGroupLabel(stringResource(Res.string.nav_group_collections))
                     SidebarNavItem(
-                        label = "Favorites",
+                        label = stringResource(Res.string.nav_favorites),
                         icon = Icons.Outlined.FavoriteBorder,
                         selectedIcon = Icons.Filled.Favorite,
                         selected = activeCollectionType == CollectionType.FAVORITES.name,
                         onClick = { onNavigateRoute(Route.Collection(CollectionType.FAVORITES.name)) }
                     )
                     SidebarNavItem(
-                        label = "Offline Files",
+                        label = stringResource(Res.string.nav_offline_files),
                         icon = Icons.Outlined.CloudOff,
                         selectedIcon = Icons.Filled.CloudOff,
                         selected = activeCollectionType == CollectionType.AVAILABLE_OFFLINE.name,
@@ -319,14 +345,14 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                         }
                     )
                     SidebarNavItem(
-                        label = "Archived",
+                        label = stringResource(Res.string.nav_archived),
                         icon = Icons.Outlined.Inventory2,
                         selectedIcon = Icons.Filled.Inventory2,
                         selected = activeCollectionType == CollectionType.ARCHIVED.name,
                         onClick = { onNavigateRoute(Route.Collection(CollectionType.ARCHIVED.name)) }
                     )
                     SidebarNavItem(
-                        label = "Hidden",
+                        label = stringResource(Res.string.nav_hidden),
                         icon = Icons.Outlined.VisibilityOff,
                         selectedIcon = Icons.Filled.VisibilityOff,
                         selected = activeCollectionType == CollectionType.HIDDEN.name,
@@ -334,13 +360,13 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                     )
 
                     Spacer(Modifier.height(8.dp))
-                    SidebarGroupLabel("SYSTEM")
+                    SidebarGroupLabel(stringResource(Res.string.nav_group_system))
                     SidebarNavItem(
-                        label = "Trash",
+                        label = stringResource(Res.string.nav_trash),
                         icon = Icons.Outlined.Delete,
                         selectedIcon = Icons.Filled.Delete,
                         selected = currentDestination?.hasRoute(Route.Trash::class) == true,
-                        onClick = { onNavigateRoute(Route.Trash) }
+                        onClick = { onNavigateRoute(Route.Trash()) }
                     )
                     SidebarNavItem(
                         label = stringResource(Res.string.nav_settings),
@@ -377,14 +403,14 @@ internal fun ArzhivaFloatingWorkspaceSidebar(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Sync Phone / PC",
+                                text = stringResource(Res.string.nav_sync_phone_pc),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = palette.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "LAN QR pairing",
+                                text = stringResource(Res.string.nav_lan_qr_pairing),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.inkSecondary,
                                 maxLines = 1
@@ -497,18 +523,22 @@ private fun liveStatusMeta(
 ): Pair<String, Color> {
     val palette = LocalArzhivaPalette.current
     if (!isTelegramConfigured) {
-        val label = if (sourceCount > 1) "$sourceCount Sources Ready" else "Local Ready"
+        val label = if (sourceCount > 1) {
+            stringResource(Res.string.status_sources_ready, sourceCount)
+        } else {
+            stringResource(Res.string.status_local_ready)
+        }
         return label to palette.accentPrimary
     }
     return when {
-        authState != TelegramAuthState.Ready -> "Sign In Needed" to palette.vaultAmber
-        connectionHealth == ConnectionHealth.UNREACHABLE -> "Connection failed" to palette.statusDanger
-        connectionHealth == ConnectionHealth.OFFLINE -> "Offline Vault" to palette.statusDanger
-        connectionHealth == ConnectionHealth.RECONNECTING -> "Reconnecting…" to palette.vaultAmber
-        connectionState == TelegramConnectionState.READY -> "MTProto Connected" to palette.accentPrimary
-        connectionState == TelegramConnectionState.UPDATING -> "Syncing Index…" to palette.telemetryCobalt
-        connectionState == TelegramConnectionState.CONNECTING -> "Connecting…" to palette.vaultAmber
-        else -> "Offline Vault" to palette.statusDanger
+        authState != TelegramAuthState.Ready -> stringResource(Res.string.status_sign_in_needed) to palette.vaultAmber
+        connectionHealth == ConnectionHealth.UNREACHABLE -> stringResource(Res.string.home_status_unreachable) to palette.statusDanger
+        connectionHealth == ConnectionHealth.OFFLINE -> stringResource(Res.string.status_offline_vault) to palette.statusDanger
+        connectionHealth == ConnectionHealth.RECONNECTING -> stringResource(Res.string.status_reconnecting) to palette.vaultAmber
+        connectionState == TelegramConnectionState.READY -> stringResource(Res.string.status_mtproto_connected) to palette.accentPrimary
+        connectionState == TelegramConnectionState.UPDATING -> stringResource(Res.string.status_syncing_index) to palette.telemetryCobalt
+        connectionState == TelegramConnectionState.CONNECTING -> stringResource(Res.string.home_status_connecting) to palette.vaultAmber
+        else -> stringResource(Res.string.status_offline_vault) to palette.statusDanger
     }
 }
 

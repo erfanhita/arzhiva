@@ -14,7 +14,13 @@ internal val NavHostController.isReadyForNavigation: Boolean
         ?: false
 
 fun NavHostController.navigateOnce(route: Route) {
-    if (isReadyForNavigation) navigate(route)
+    if (!isReadyForNavigation) return
+    if (route is Route.Onboarding) {
+        if (currentDestination?.hasRoute(Route.Onboarding::class) == true) return
+        navigate(route) { launchSingleTop = true }
+        return
+    }
+    navigate(route)
 }
 
 fun NavHostController.navigateOnce(route: Route, builder: NavOptionsBuilder.() -> Unit) {
@@ -23,6 +29,28 @@ fun NavHostController.navigateOnce(route: Route, builder: NavOptionsBuilder.() -
 
 fun NavHostController.popBackStackOnce() {
     if (isReadyForNavigation) popBackStack()
+}
+
+/**
+ * Exits [Route.Onboarding] cleanly without leaving duplicate or stale sign-in entries in the
+ * back stack, falling back directly to [Route.Home] if Onboarding had no prior entry beneath it.
+ */
+internal fun exitOnboarding(navController: NavHostController) {
+    var poppedAny = false
+    repeat(4) {
+        val popped = navController.popBackStack(Route.Onboarding, inclusive = true)
+        if (!popped) return@repeat
+        poppedAny = true
+        if (navController.currentDestination?.hasRoute(Route.Onboarding::class) != true) {
+            return
+        }
+    }
+    if (!poppedAny && navController.currentDestination?.hasRoute(Route.Onboarding::class) == true) {
+        navController.navigate(Route.Home) {
+            popUpTo(0) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
 }
 
 /**

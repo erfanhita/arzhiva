@@ -76,7 +76,7 @@ class LanPairingService(
         val role: String? = null
     )
 
-    fun generatePin(): String = "%06d".format(random.nextInt(900_000) + 100_000)
+    fun generatePin(): String = String.format(java.util.Locale.ROOT, "%06d", random.nextInt(900_000) + 100_000)
 
     @Synchronized
     fun startHost(
@@ -102,7 +102,7 @@ class LanPairingService(
                 tcpPort = activeHandle?.tcpPort,
                 role = ROLE_HOST
             )
-            constantTimeEquals(req.pin.trim(), expectedPin) -> {
+            constantTimeEquals(DevicePairingCodec.normalizePin(req.pin), expectedPin) -> {
                 onPaired(req.clientDevice)
                 PairResponse(ok = true, token = encryptedToken, deviceName = deviceName)
             }
@@ -134,7 +134,7 @@ class LanPairingService(
                 role = ROLE_RECEIVER
             )
             !req.pushToken.isNullOrBlank() -> {
-                if (constantTimeEquals(req.pin.trim(), expectedPin)) {
+                if (constantTimeEquals(DevicePairingCodec.normalizePin(req.pin), expectedPin)) {
                     val accepted = runCatching { onTokenReceived(req.pushToken, req.clientDevice) }
                         .getOrDefault(false)
                     if (accepted) {

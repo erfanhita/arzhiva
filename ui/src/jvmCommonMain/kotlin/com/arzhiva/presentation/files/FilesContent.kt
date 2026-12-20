@@ -11,6 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import com.arzhiva.presentation.designsystem.LocalArzhivaPalette
+import com.arzhiva.presentation.designsystem.desktopHorizontalLazyWheel
+import com.arzhiva.presentation.designsystem.desktopHorizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -24,7 +30,15 @@ import com.arzhiva.presentation.designsystem.icons.automirrored.filled.KeyboardA
 import com.arzhiva.presentation.designsystem.icons.filled.CreateNewFolder
 import com.arzhiva.presentation.designsystem.icons.filled.DriveFolderUpload
 import com.arzhiva.presentation.designsystem.icons.filled.EditNote
+import com.arzhiva.presentation.designsystem.icons.filled.Movie
 import com.arzhiva.presentation.designsystem.icons.filled.Upload
+import com.arzhiva.presentation.designsystem.icons.outlined.Archive
+import com.arzhiva.presentation.designsystem.icons.outlined.AudioFile
+import com.arzhiva.presentation.designsystem.icons.outlined.Description
+import com.arzhiva.presentation.designsystem.icons.outlined.Folder
+import com.arzhiva.presentation.designsystem.icons.outlined.FolderOpen
+import com.arzhiva.presentation.designsystem.icons.outlined.Image
+import com.arzhiva.presentation.designsystem.icons.outlined.PhotoLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -579,25 +593,45 @@ internal fun MyDataFilterStrip(
     selected: MyDataFilter,
     onSelect: (MyDataFilter) -> Unit
 ) {
-    Row(
+    val palette = LocalArzhivaPalette.current
+    val listState = rememberLazyListState()
+    val filters = remember(selected) {
+        if (selected == MyDataFilter.MEDIA) {
+            listOf(MyDataFilter.MEDIA) + MyDataFilter.primaryTabs
+        } else {
+            MyDataFilter.primaryTabs
+        }
+    }
+    LazyRow(
+        state = listState,
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .desktopHorizontalLazyWheel(listState),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (selected == MyDataFilter.MEDIA) {
-            ArzhivaFilterChip(
-                label = MyDataFilter.MEDIA.label,
-                selected = true,
-                onClick = { onSelect(MyDataFilter.ALL) }
-            )
-        }
-        MyDataFilter.primaryTabs.forEach { filter ->
-            ArzhivaFilterChip(
+        items(filters, key = { it.name }) { filter ->
+            val icon = when (filter) {
+                MyDataFilter.ALL -> Icons.Outlined.FolderOpen
+                MyDataFilter.FOLDERS -> Icons.Outlined.Folder
+                MyDataFilter.PHOTOS -> Icons.Outlined.Image
+                MyDataFilter.VIDEOS -> Icons.Filled.Movie
+                MyDataFilter.MEDIA -> Icons.Outlined.PhotoLibrary
+                MyDataFilter.DOCUMENTS -> Icons.Outlined.Description
+                MyDataFilter.AUDIO -> Icons.Outlined.AudioFile
+                MyDataFilter.ARCHIVES -> Icons.Outlined.Archive
+            }
+            val accent = if (filter == MyDataFilter.ALL || filter == MyDataFilter.FOLDERS) {
+                palette.vaultAmber
+            } else {
+                palette.accentPrimary
+            }
+            CategoryFilterPill(
                 label = filter.label,
+                icon = icon,
                 selected = selected == filter,
+                accent = accent,
                 onClick = { onSelect(filter) }
             )
         }

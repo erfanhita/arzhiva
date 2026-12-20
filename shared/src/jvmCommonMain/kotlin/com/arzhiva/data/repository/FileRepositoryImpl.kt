@@ -687,6 +687,26 @@ class FileRepositoryImpl(
             .forEach { entity -> fileDao.setLocalPath(entity.id, null) }
     }
 
+    override suspend fun reconcileActiveLocalCopies() {
+        val chatId = activeChannel.id()
+        fileDao.filesWithLocalPathInChat(chatId)
+            .filter { entity -> entity.localPath?.let { !File(it).exists() } == true }
+            .forEach { entity -> fileDao.setLocalPath(entity.id, null) }
+    }
+
+    override suspend fun pruneDeletedRemoteEntry(fileId: String) {
+        val entity = fileDao.byId(fileId) ?: return
+        val hasValidLocal = !entity.localPath.isNullOrBlank() && File(entity.localPath).exists()
+        if (hasValidLocal) {
+            fileDao.detachRemote(entity.id)
+        } else {
+            fileDao.deleteByIds(listOf(entity.id))
+            filePartDao.deleteFor(listOf(entity.id))
+        }
+        fileDao.clearStaleQueuedStates()
+        fileDao.clearStaleFailedStates()
+    }
+
     override suspend fun saveNote(
         fileId: String?,
         folderId: String?,

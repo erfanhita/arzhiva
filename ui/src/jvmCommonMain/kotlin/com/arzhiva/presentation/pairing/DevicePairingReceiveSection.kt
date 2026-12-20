@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,6 +89,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.viewmodel.koinViewModel
+import com.arzhiva.resources.Res
+import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_paste
+import com.arzhiva.resources.pair_6digit_pin
+import com.arzhiva.resources.pair_code_tab
+import com.arzhiva.resources.pair_copy_receiver_ip
+import com.arzhiva.resources.pair_qr_receive_cd
+import com.arzhiva.resources.pair_encrypted_qr_ready
+import com.arzhiva.resources.pair_let_scan_qr
+import com.arzhiva.resources.pair_no_device_wifi
+import com.arzhiva.resources.pair_qr_image
+import com.arzhiva.resources.pair_scan_qr
+import com.arzhiva.resources.pair_sync_code
+import com.arzhiva.resources.pair_waiting_device
 
 internal enum class PairMode { SCAN_QR, NEARBY_WIFI, SYNC_CODE }
 
@@ -287,7 +302,7 @@ internal fun ReceivePairingBody(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "LET YOUR OTHER DEVICE SCAN THIS QR",
+                    text = stringResource(Res.string.pair_let_scan_qr),
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.inkSecondary
                 )
@@ -296,7 +311,8 @@ internal fun ReceivePairingBody(
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 2.sp,
-                        fontFeatureSettings = "tnum"
+                        fontFeatureSettings = "tnum",
+                        textDirection = TextDirection.Ltr
                     ),
                     color = palette.accentPrimary
                 )
@@ -310,7 +326,7 @@ internal fun ReceivePairingBody(
                     ) {
                         QrCode(
                             content = receiveSession.qrUri,
-                            contentDescription = "Arzhiva receive pairing QR code",
+                            contentDescription = stringResource(Res.string.pair_qr_receive_cd),
                             modifier = Modifier.size(204.dp)
                         )
                     }
@@ -333,7 +349,7 @@ internal fun ReceivePairingBody(
                         ) {
                             Icon(
                                 Icons.Filled.ContentCopy,
-                                contentDescription = "Copy Receiver IP",
+                                contentDescription = stringResource(Res.string.pair_copy_receiver_ip),
                                 tint = palette.accentPrimary,
                                 modifier = Modifier.size(13.dp)
                             )
@@ -357,7 +373,7 @@ internal fun ReceivePairingBody(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "Waiting for your other device to connect…",
+                        text = stringResource(Res.string.pair_waiting_device),
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.inkSecondary
                     )
@@ -368,7 +384,7 @@ internal fun ReceivePairingBody(
 
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         ArzhivaFilterChip(
-            label = "Scan QR",
+            label = stringResource(Res.string.pair_scan_qr),
             icon = Icons.Filled.QrCodeScanner,
             selected = state.mode == PairMode.SCAN_QR,
             onClick = {
@@ -388,7 +404,7 @@ internal fun ReceivePairingBody(
             modifier = Modifier.weight(1f)
         )
         ArzhivaFilterChip(
-            label = "Code",
+            label = stringResource(Res.string.pair_code_tab),
             icon = Icons.Filled.Lock,
             selected = state.mode == PairMode.SYNC_CODE,
             onClick = {
@@ -415,13 +431,13 @@ internal fun ReceivePairingBody(
                         text = if (tokenReady) {
                             "QR code captured! Enter the 6-digit PIN from your other device and tap Connect."
                         } else {
-                            "Point your camera at the QR code inside 'Sync Phone / PC' on your other device. Works offline even with VPN active."
+                            "Point your camera at the QR code inside 'Sync Phone / PC' on your other device. Works offline on any Wi-Fi network."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (tokenReady) palette.accentPrimary else palette.inkSecondary
                     )
                     if (tokenReady) {
-                        ArzhivaBadgeChip(text = "Encrypted QR Ready", tone = ArzhivaTone.TEAL)
+                        ArzhivaBadgeChip(text = stringResource(Res.string.pair_encrypted_qr_ready), tone = ArzhivaTone.TEAL)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -438,7 +454,7 @@ internal fun ReceivePairingBody(
                             )
                         }
                         ArzhivaSecondaryButton(
-                            text = "QR Image",
+                            text = stringResource(Res.string.pair_qr_image),
                             icon = Icons.Filled.PhotoLibrary,
                             enabled = !working,
                             onClick = state.launchImageQrPick,
@@ -510,7 +526,7 @@ internal fun ReceivePairingBody(
                 }
             } else if (!scanning) {
                 Text(
-                    text = "No device answered on Wi-Fi yet (VPN/firewall or hotspot isolation may block auto-discovery). Enter the Wi-Fi IP:Port shown on the other device below or switch to 'Scan QR'.",
+                    text = stringResource(Res.string.pair_no_device_wifi),
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.inkTertiary
                 )
@@ -529,7 +545,7 @@ internal fun ReceivePairingBody(
                 value = state.syncToken,
                 onValueChange = { state.syncToken = it },
                 placeholder = "ARZ1:...",
-                label = "Sync Code",
+                label = stringResource(Res.string.pair_sync_code),
                 singleLine = false,
                 maxLines = 3,
                 forceLtrInput = true,
@@ -540,7 +556,7 @@ internal fun ReceivePairingBody(
                     ) {
                         Icon(
                             Icons.Filled.ContentPaste,
-                            contentDescription = "Paste",
+                            contentDescription = stringResource(Res.string.common_paste),
                             tint = palette.accentPrimary,
                             modifier = Modifier.size(16.dp)
                         )
@@ -552,9 +568,9 @@ internal fun ReceivePairingBody(
 
     ArzhivaGlassTextField(
         value = state.pin,
-        onValueChange = { input -> state.pin = input.filter(Char::isDigit).take(6) },
+        onValueChange = { input -> state.pin = DevicePairingCodec.normalizePin(input).take(6) },
         placeholder = "123456",
-        label = "6-digit Pairing PIN",
+        label = stringResource(Res.string.pair_6digit_pin),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
         forceLtrInput = true
     )
@@ -570,7 +586,7 @@ internal fun ReceivePairingBody(
                     },
                     contentPadding = PaddingValues(0.dp)
                 ) {
-                    Text("Switch to Scan QR (recommended with VPN)", color = palette.accentPrimary)
+                    Text("Switch to Scan QR (recommended)", color = palette.accentPrimary)
                 }
             }
         }

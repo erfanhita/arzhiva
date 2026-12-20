@@ -10,8 +10,12 @@ import com.arzhiva.core.telegram.TelegramAuthState
 import com.arzhiva.core.telegram.TelegramConnectionState
 import com.arzhiva.core.telegram.observeConnectionHealth
 import com.arzhiva.core.transfer.DamagedUploads
+import com.arzhiva.core.update.AnnouncementChecker
+import com.arzhiva.core.update.AppAnnouncement
 import com.arzhiva.core.update.AppRelease
 import com.arzhiva.core.update.UpdateChecker
+import com.arzhiva.domain.model.AppLanguage
+import java.util.Locale
 import com.arzhiva.domain.localsend.LocalSendIncomingRequest
 import com.arzhiva.domain.localsend.LocalSendRepository
 import com.arzhiva.domain.model.BackupTrigger
@@ -59,7 +63,8 @@ class AppViewModel(
     private val networkMonitor: NetworkMonitor,
     private val storageSourceRepository: StorageSourceRepository,
     private val localSendRepository: LocalSendRepository? = null,
-    private val permissionChecker: PermissionChecker? = null
+    private val permissionChecker: PermissionChecker? = null,
+    private val announcementChecker: AnnouncementChecker? = null
 ) : ViewModel() {
 
     val damagedUploadNames: StateFlow<List<String>> = damagedUploads.pending
@@ -73,8 +78,14 @@ class AppViewModel(
     private val _driveMissing = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val driveMissing = _driveMissing.asSharedFlow()
 
+    private val _openSignIn = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val openSignIn = _openSignIn.asSharedFlow()
+
     private val _pendingUpdate = MutableStateFlow<AppRelease?>(null)
     val pendingUpdate: StateFlow<AppRelease?> = _pendingUpdate.asStateFlow()
+
+    private val _pendingAnnouncement = MutableStateFlow<AppAnnouncement?>(null)
+    val pendingAnnouncement: StateFlow<AppAnnouncement?> = _pendingAnnouncement.asStateFlow()
 
     val incomingNearbyRequests: StateFlow<List<LocalSendIncomingRequest>> =
         localSendRepository?.state
@@ -141,8 +152,7 @@ class AppViewModel(
             connectionHealth = health,
             activeTransferCount = activeTransfers,
             activeDriveName = activeDriveName,
-            isTelegramConfigured = configured || prefs.onboardingComplete ||
-                (auth != TelegramAuthState.Uninitialized && auth != TelegramAuthState.Closed),
+            isTelegramConfigured = prefs.onboardingComplete || auth == TelegramAuthState.Ready,
             activeSourceName = activeDriveName ?: defaultSourceName ?: "This Device",
             sourceCount = sources.size.coerceAtLeast(1)
         )
@@ -152,10 +162,13 @@ class AppViewModel(
         viewModelScope.launch {
             appLockManager.onAppStarted()
             storageSourceRepository.ensureLocalSource()
+            storageSourceRepository.ensureDownloadsSource()
+            transferRepository.recoverOrphanedTransfers()
             backupRepository.refreshActiveSession()
             val prefs = settingsRepository.preferences.first()
             val hasStored = settingsRepository.hasStoredTelegramCredentials()
-            val shouldAutoStartTelegram = hasStored || (prefs.onboardingComplete && telegramAuthRepository.hasEnvCredentials())
+            val shouldAutoStartTelegram = prefs.onboardingComplete &&
+                (hasStored || telegramAuthRepository.hasEnvCredentials())
             telegramConfigured.value = shouldAutoStartTelegram
             if (shouldAutoStartTelegram) {
                 val started = telegramAuthRepository.startFromStoredCredentials()
@@ -163,6 +176,7 @@ class AppViewModel(
             }
         }
         checkForUpdate()
+        checkForAnnouncements()
         telegramAuthRepository.sessionRevoked
             .onEach {
                 if (uiState.value.onboardingComplete && telegramConfigured.value) {
@@ -175,6 +189,15 @@ class AppViewModel(
         }
             .filter { it }
             .onEach { _sessionRevoked.value = true }
+            .launchIn(viewModelScope)
+        uiState.map { !it.loading && !it.onboardingComplete }
+            .distinctUntilChanged()
+            .filter { it }
+            .onEach {
+                telegramConfigured.value = false
+                _sessionBroken.value = false
+                _sessionRevoked.value = false
+            }
             .launchIn(viewModelScope)
         combine(
             telegramAuthRepository.authState.map { it == TelegramAuthState.Ready },
@@ -189,6 +212,9 @@ class AppViewModel(
             }
             .filter { it }
             .onEach {
+                telegramConfigured.value = true
+                _sessionBroken.value = false
+                _sessionRevoked.value = false
                 channelRepository.refreshKnown()
                 if (channelRepository.activeDriveMissing()) {
                     _driveMissing.tryEmit(Unit)
@@ -293,7 +319,7 @@ class AppViewModel(
         }
     }
 
-    fun resetSession() {
+    fun resetSession(openSignIn: Boolean = true) {
         viewModelScope.launch {
             withContext(NonCancellable) {
                 telegramAuthRepository.logout()
@@ -311,6 +337,40 @@ class AppViewModel(
             telegramConfigured.value = false
             _sessionBroken.value = false
             _sessionRevoked.value = false
+            if (openSignIn) {
+                _openSignIn.tryEmit(Unit)
+            }
+        }
+    }
+
+    fun checkForAnnouncements(force: Boolean = false) {
+        val checker = announcementChecker ?: return
+        viewModelScope.launch {
+            val prefs = settingsRepository.preferences.first()
+            val elapsed = System.currentTimeMillis() - prefs.lastAnnouncementCheckAt
+            if (!force && elapsed < ANNOUNCEMENT_CHECK_INTERVAL_MS) return@launch
+
+            val lang = when (prefs.language) {
+                AppLanguage.PERSIAN -> "fa"
+                AppLanguage.ENGLISH -> "en"
+                else -> Locale.getDefault().language.ifBlank { "en" }
+            }
+            val announcement = checker.nextActiveAnnouncement(
+                languageCode = lang,
+                dismissedIds = prefs.dismissedAnnouncementIds
+            )
+            settingsRepository.update { it.copy(lastAnnouncementCheckAt = System.currentTimeMillis()) }
+            _pendingAnnouncement.value = announcement
+        }
+    }
+
+    fun dismissAnnouncement(id: String) {
+        _pendingAnnouncement.value = null
+        if (id.isBlank()) return
+        viewModelScope.launch {
+            settingsRepository.update {
+                it.copy(dismissedAnnouncementIds = it.dismissedAnnouncementIds + id)
+            }
         }
     }
 
@@ -324,5 +384,6 @@ class AppViewModel(
 
     private companion object {
         const val UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
+        const val ANNOUNCEMENT_CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
     }
 }

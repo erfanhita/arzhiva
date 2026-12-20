@@ -62,6 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.window.core.layout.WindowSizeClass
+import com.arzhiva.resources.Res
+import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_close
 
 enum class ArzhivaGlassVariant {
     SOLID,
@@ -344,7 +347,7 @@ fun ArzhivaGlassDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Close",
+                                    contentDescription = stringResource(Res.string.common_close),
                                     tint = palette.inkSecondary,
                                     modifier = Modifier.size(18.dp)
                                 )

@@ -20,8 +20,12 @@ import androidx.compose.foundation.verticalScroll
 import com.arzhiva.presentation.designsystem.icons.ArzhivaIcons as Icons
 import com.arzhiva.presentation.designsystem.icons.automirrored.filled.HelpOutline
 import com.arzhiva.presentation.designsystem.icons.automirrored.filled.OpenInNew
+import com.arzhiva.presentation.designsystem.icons.filled.Code
 import com.arzhiva.presentation.designsystem.icons.filled.ContentPaste
+import com.arzhiva.presentation.designsystem.icons.filled.Favorite
 import com.arzhiva.presentation.designsystem.icons.filled.Key
+import com.arzhiva.presentation.designsystem.icons.filled.Link
+import com.arzhiva.presentation.designsystem.icons.filled.Shield
 import com.arzhiva.presentation.designsystem.icons.outlined.CloudUpload
 import com.arzhiva.presentation.designsystem.icons.outlined.Devices
 import com.arzhiva.presentation.designsystem.icons.outlined.VerifiedUser
@@ -40,9 +44,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import com.arzhiva.presentation.platform.system.LocalPlatformCapabilities
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.arzhiva.presentation.common.UiText
+import com.arzhiva.presentation.settings.SupportDevelopmentDialog
 import com.arzhiva.presentation.designsystem.LocalArzhivaPalette
 import com.arzhiva.presentation.designsystem.ArzhivaBadgeChip
 import com.arzhiva.presentation.designsystem.ArzhivaBrandMark
@@ -65,6 +71,25 @@ import com.arzhiva.resources.onboarding_get_started
 import com.arzhiva.resources.onboarding_got
 import com.arzhiva.resources.onboarding_my_telegram_org
 import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.onb_api_hash_hint
+import com.arzhiva.resources.onb_api_ready
+import com.arzhiva.resources.onb_donate
+import com.arzhiva.resources.onb_feat_big_desc
+import com.arzhiva.resources.onb_feat_big_title
+import com.arzhiva.resources.onb_feat_private_desc
+import com.arzhiva.resources.onb_feat_private_title
+import com.arzhiva.resources.onb_feat_sync_desc
+import com.arzhiva.resources.onb_feat_sync_title
+import com.arzhiva.resources.onb_guide_step1
+import com.arzhiva.resources.onb_guide_subtitle
+import com.arzhiva.resources.onb_how_get_keys
+import com.arzhiva.resources.onb_keys_local_note
+import com.arzhiva.resources.onb_paste_api_hash
+import com.arzhiva.resources.onb_paste_api_id
+import com.arzhiva.resources.onb_sync_from_other
+import com.arzhiva.resources.onb_sync_short
+import com.arzhiva.resources.onb_website
+import com.arzhiva.resources.onb_welcome_title
 
 @Composable
 internal fun WelcomeStep(
@@ -90,11 +115,11 @@ internal fun WelcomeStep(
                         color = palette.inkPrimary
                     )
                     if (envCredentialsAvailable) {
-                        ArzhivaBadgeChip(text = "API Ready", tone = ArzhivaTone.TEAL)
+                        ArzhivaBadgeChip(text = stringResource(Res.string.onb_api_ready), tone = ArzhivaTone.TEAL)
                     }
                 }
                 Text(
-                    text = "Your personal cloud, powered by your own Telegram.",
+                    text = stringResource(Res.string.onb_welcome_title),
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.inkSecondary
                 )
@@ -106,18 +131,18 @@ internal fun WelcomeStep(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WelcomeFeatureRow(
                 icon = Icons.Outlined.VerifiedUser,
-                title = "Private & yours",
-                subtitle = "Files live inside your own private Telegram channel — never on third-party servers."
+                title = stringResource(Res.string.onb_feat_private_title),
+                subtitle = stringResource(Res.string.onb_feat_private_desc)
             )
             WelcomeFeatureRow(
                 icon = Icons.Outlined.CloudUpload,
-                title = "Big files & smooth resume",
-                subtitle = "Upload photos, videos, and large archives without worrying about connection drops."
+                title = stringResource(Res.string.onb_feat_big_title),
+                subtitle = stringResource(Res.string.onb_feat_big_desc)
             )
             WelcomeFeatureRow(
                 icon = Icons.Outlined.Devices,
-                title = "Phone & Desktop together",
-                subtitle = "Keep the same drive accessible across Android and Linux with optional encryption."
+                title = stringResource(Res.string.onb_feat_sync_title),
+                subtitle = stringResource(Res.string.onb_feat_sync_desc)
             )
         }
 
@@ -129,7 +154,7 @@ internal fun WelcomeStep(
         )
         Spacer(Modifier.height(8.dp))
         ArzhivaSecondaryButton(
-            text = "Sync from another device",
+            text = stringResource(Res.string.onb_sync_from_other),
             icon = Icons.Outlined.Devices,
             onClick = onOpenPairDialog,
             modifier = Modifier.fillMaxWidth()
@@ -188,9 +213,11 @@ internal fun CredentialsStep(
 ) {
     val palette = LocalArzhivaPalette.current
     val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     var apiId by rememberSaveable { mutableStateOf("") }
     var apiHash by rememberSaveable { mutableStateOf("") }
     var showGuide by rememberSaveable { mutableStateOf(false) }
+    var showSupportDialog by rememberSaveable { mutableStateOf(false) }
 
     OnboardingPage(
         icon = Icons.Filled.Key,
@@ -207,14 +234,14 @@ internal fun CredentialsStep(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ArzhivaSecondaryButton(
-                text = "How to get keys",
+                text = stringResource(Res.string.onb_how_get_keys),
                 icon = Icons.AutoMirrored.Filled.HelpOutline,
                 tone = ArzhivaTone.TEAL,
                 onClick = { showGuide = true },
                 modifier = Modifier.weight(1.3f)
             )
             ArzhivaSecondaryButton(
-                text = "Sync",
+                text = stringResource(Res.string.onb_sync_short),
                 icon = Icons.Outlined.Devices,
                 onClick = onOpenPairDialog,
                 modifier = Modifier.weight(0.7f)
@@ -242,7 +269,7 @@ internal fun CredentialsStep(
                 ) {
                     Icon(
                         Icons.Filled.ContentPaste,
-                        contentDescription = "Paste API ID",
+                        contentDescription = stringResource(Res.string.onb_paste_api_id),
                         tint = palette.accentPrimary,
                         modifier = Modifier.size(16.dp)
                     )
@@ -253,7 +280,7 @@ internal fun CredentialsStep(
         ArzhivaGlassTextField(
             value = apiHash,
             onValueChange = { apiHash = it.trim() },
-            placeholder = "32-character secret hash",
+            placeholder = stringResource(Res.string.onb_api_hash_hint),
             label = stringResource(Res.string.onboarding_api_hash),
             forceLtrInput = true,
             trailing = {
@@ -266,13 +293,40 @@ internal fun CredentialsStep(
                 ) {
                     Icon(
                         Icons.Filled.ContentPaste,
-                        contentDescription = "Paste API Hash",
+                        contentDescription = stringResource(Res.string.onb_paste_api_hash),
                         tint = palette.accentPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
         )
+
+        Spacer(Modifier.height(10.dp))
+        ArzhivaGlassSurface(
+            variant = ArzhivaGlassVariant.TINTED,
+            shape = RoundedCornerShape(ArzhivaSpacing.RadiusCard),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Shield,
+                    contentDescription = null,
+                    tint = palette.accentPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = stringResource(Res.string.onb_keys_local_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.inkSecondary
+                )
+            }
+        }
 
         ErrorAndAction(
             working = working,
@@ -285,6 +339,54 @@ internal fun CredentialsStep(
 
     if (showGuide) {
         ApiGuideDialog(onDismiss = { showGuide = false })
+    }
+}
+
+@Composable
+internal fun OnboardingSupportLinksCard() {
+    val uriHandler = LocalUriHandler.current
+    val capabilities = LocalPlatformCapabilities.current
+    var showSupportDialog by rememberSaveable { mutableStateOf(false) }
+
+    ArzhivaGlassSurface(
+        variant = ArzhivaGlassVariant.FROSTED,
+        shape = RoundedCornerShape(ArzhivaSpacing.RadiusSheet),
+        shadowElevation = 10.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (!capabilities.isIranStoreBuild) {
+                ArzhivaSecondaryButton(
+                    text = stringResource(Res.string.onb_donate),
+                    icon = Icons.Filled.Favorite,
+                    onClick = { showSupportDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            ArzhivaSecondaryButton(
+                text = stringResource(Res.string.onb_website),
+                icon = Icons.Filled.Link,
+                onClick = { uriHandler.openUri("https://erfanhita.com") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (!capabilities.isIranStoreBuild) {
+                ArzhivaSecondaryButton(
+                    text = "GitHub",
+                    icon = Icons.Filled.Code,
+                    onClick = { uriHandler.openUri("https://github.com/erfanhita/arzhiva") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
+    if (showSupportDialog) {
+        SupportDevelopmentDialog(onDismiss = { showSupportDialog = false })
     }
 }
 
@@ -316,7 +418,7 @@ internal fun ApiGuideDialog(onDismiss: () -> Unit) {
     ArzhivaGlassDialog(
         onDismissRequest = onDismiss,
         title = stringResource(Res.string.onboarding_get_api_keys),
-        subtitle = "Follow these 3 quick steps once. Your keys stay encrypted on this device.",
+        subtitle = stringResource(Res.string.onb_guide_subtitle),
         maxWidth = 460.dp,
         actions = {
             ArzhivaPrimaryButton(text = stringResource(Res.string.onboarding_got), onClick = onDismiss)
@@ -332,7 +434,7 @@ internal fun ApiGuideDialog(onDismiss: () -> Unit) {
             GuideCard(1) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Open my.telegram.org and log in with your phone number. Enter the confirmation code Telegram sends to your chat.",
+                        text = stringResource(Res.string.onb_guide_step1),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkPrimary
                     )

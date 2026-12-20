@@ -10,6 +10,7 @@ import com.arzhiva.core.common.AppError
 import com.arzhiva.core.common.AppResult
 import com.arzhiva.core.files.DeleteConsentRequest
 import com.arzhiva.core.files.FileImporter
+import com.arzhiva.core.files.Hashing
 import com.arzhiva.core.files.ImportSource
 import com.arzhiva.core.files.ImportedFile
 import com.arzhiva.core.files.MimeTypes
@@ -40,6 +41,7 @@ import com.arzhiva.domain.storage.CrossSourceTransferMode
 import com.arzhiva.domain.storage.CrossSourceTransferRequest
 import com.arzhiva.domain.storage.FileTag
 import com.arzhiva.domain.storage.DeviceFileCategory
+import com.arzhiva.domain.storage.DeviceTrashOperationResult
 import com.arzhiva.domain.storage.FileVersion
 import com.arzhiva.domain.storage.StorageEntry
 import com.arzhiva.domain.storage.StorageProviderType
@@ -79,6 +81,9 @@ import com.arzhiva.resources.files_removed_local_copies
 import com.arzhiva.resources.files_root_name
 import com.arzhiva.resources.files_share_needs_local
 import com.arzhiva.resources.files_sync_result
+import com.arzhiva.resources.files_upload_partial_summary
+import com.arzhiva.resources.files_uploaded_summary
+import com.arzhiva.resources.files_uploading_to
 import com.arzhiva.resources.message_moved_count
 import com.arzhiva.resources.message_moved_to_trash_count
 import com.arzhiva.resources.message_nothing_to_download
@@ -114,6 +119,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -230,7 +239,11 @@ class FilesViewModel(
         (localSendRepository?.state?.map { it.peers } ?: flowOf(emptyList()))
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _multiSourceState = MutableStateFlow(MultiSourceBrowserState())
+    private val _multiSourceState = MutableStateFlow(
+        MultiSourceBrowserState(
+            supportsDeviceTrash = storageSourceRepository?.supportsDeviceTrash() == true
+        )
+    )
     val multiSourceState: StateFlow<MultiSourceBrowserState> = _multiSourceState.asStateFlow()
 
     private sealed interface PendingUploadPayload {
@@ -262,15 +275,16 @@ class FilesViewModel(
     init {
         viewModelScope.launch {
             val repo = storageSourceRepository ?: return@launch
+            repo.ensureDownloadsSource()
             val routeSourceId = filesRoute?.sourceId
             val requestedDeviceCategory = filesRoute?.initialFilter?.let { raw ->
                 DeviceFileCategory.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
             }
             if (routeSourceId != null) {
-                val src = if (routeSourceId == "local:device") {
-                    repo.ensureLocalSource()
-                } else {
-                    repo.getSource(routeSourceId)
+                val src = when (routeSourceId) {
+                    StorageSourceRepository.LOCAL_DEVICE_SOURCE_ID -> repo.ensureLocalSource()
+                    StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID -> repo.ensureDownloadsSource()
+                    else -> repo.getSource(routeSourceId)
                 }
                 if (src != null && src.type != StorageProviderType.TELEGRAM) {
                     if (src.type == StorageProviderType.LOCAL &&
@@ -282,9 +296,9 @@ class FilesViewModel(
                         loadSourceEntries(src, filesRoute.path.orEmpty(), resetHistory = true)
                     }
                 }
-            } else {
+            } else if (filesRoute?.folderId == null && filesRoute?.focusFileId == null) {
                 val prefs = settingsRepository.preferences.first()
-                if (prefs.storageChatId == null) {
+                if (!prefs.onboardingComplete || prefs.storageChatId == null) {
                     val local = repo.ensureLocalSource()
                     if (requestedDeviceCategory != null && requestedDeviceCategory != DeviceFileCategory.FOLDERS) {
                         loadLocalCategoryEntries(local, requestedDeviceCategory)
@@ -298,9 +312,11 @@ class FilesViewModel(
             viewModelScope.launch {
                 combine(
                     channelRepository.observeActiveChannelId(),
-                    storageSources
-                ) { activeId, sources -> activeId to sources }
-                    .collect { (activeId, sources) ->
+                    storageSources,
+                    settingsRepository.preferences
+                ) { activeId, sources, prefs -> Triple(activeId, sources, prefs.onboardingComplete) }
+                    .collect { (activeId, sources, onboardingComplete) ->
+                        if (!onboardingComplete) return@collect
                         val currentSource = _multiSourceState.value.activeSource
                         if (currentSource != null && currentSource.type != StorageProviderType.TELEGRAM) {
                             return@collect
@@ -368,6 +384,32 @@ class FilesViewModel(
                 )
             } else {
                 loadLocalCategoryEntries(source, category)
+            }
+        }
+    }
+
+    fun selectCloudCategory(category: DeviceFileCategory?) {
+        val current = _multiSourceState.value
+        val source = current.activeSource ?: return
+        if (source.type != StorageProviderType.GOOGLE_DRIVE) return
+        viewModelScope.launch {
+            if (category == null || category == DeviceFileCategory.FOLDERS) {
+                val shouldReloadFolder = current.cloudCategory != null &&
+                    current.cloudCategory != DeviceFileCategory.FOLDERS
+                if (shouldReloadFolder) {
+                    loadSourceEntries(
+                        source = source,
+                        path = current.currentPath,
+                        resetHistory = false,
+                        customHistory = current.pathHistory,
+                        currentLabel = current.currentLabel,
+                        cloudCategoryOverride = category
+                    )
+                } else {
+                    _multiSourceState.update { it.copy(cloudCategory = category, selectedPaths = emptySet()) }
+                }
+            } else {
+                loadCloudCategoryEntries(source, category)
             }
         }
     }
@@ -446,10 +488,20 @@ class FilesViewModel(
         _multiSourceState.update { it.copy(showHidden = nextShowHidden) }
         if (source.type != StorageProviderType.TELEGRAM) {
             viewModelScope.launch {
+                val activeCloudCat = current.cloudCategory
                 if (source.type == StorageProviderType.LOCAL && current.deviceCategory != DeviceFileCategory.FOLDERS) {
                     loadLocalCategoryEntries(
                         source = source,
                         category = current.deviceCategory,
+                        includeHiddenOverride = nextShowHidden
+                    )
+                } else if (source.type == StorageProviderType.GOOGLE_DRIVE &&
+                    activeCloudCat != null &&
+                    activeCloudCat != DeviceFileCategory.FOLDERS
+                ) {
+                    loadCloudCategoryEntries(
+                        source = source,
+                        category = activeCloudCat,
                         includeHiddenOverride = nextShowHidden
                     )
                 } else {
@@ -493,31 +545,100 @@ class FilesViewModel(
         _multiSourceState.update { it.copy(selectedPaths = emptySet()) }
     }
 
-    fun deleteSelectedSourceEntries() {
+    fun deleteSelectedSourceEntries(permanent: Boolean = false) {
         val current = _multiSourceState.value
-        val repo = storageSourceRepository ?: return
         val targets = current.entries.filter { it.path in current.selectedPaths }
         if (targets.isEmpty()) return
         clearSourceSelection()
+        trashOrDeleteEntries(targets, permanent = permanent)
+    }
+
+    private fun trashOrDeleteEntries(targets: List<StorageEntry>, permanent: Boolean) {
+        val current = _multiSourceState.value
+        val repo = storageSourceRepository ?: return
+        val activeSource = current.activeSource
+        val useDeviceTrash = !permanent &&
+            repo.supportsDeviceTrash() &&
+            activeSource?.type == StorageProviderType.LOCAL
         viewModelScope.launch {
-            var deleted = 0
+            val removedPaths = mutableSetOf<String>()
+            var permanentDeleted = 0
+            var trashedCount = 0
             var failed = 0
-            targets.forEach { entry ->
+            var waitingConsent = false
+
+            val trashCandidates = if (useDeviceTrash) {
+                targets.filter { !it.isDirectory && repo.isMediaStoreTrashCandidate(it.path) }
+            } else {
+                emptyList()
+            }
+            val directTargets = if (trashCandidates.isEmpty()) {
+                targets
+            } else {
+                val trashSet = trashCandidates.mapTo(HashSet()) { it.path }
+                targets.filterNot { it.path in trashSet }
+            }
+
+            if (trashCandidates.isNotEmpty()) {
+                when (val res = repo.moveToDeviceTrash(trashCandidates.map { it.path })) {
+                    is DeviceTrashOperationResult.Completed -> {
+                        trashedCount += res.count
+                        removedPaths += res.affectedPaths
+                    }
+                    is DeviceTrashOperationResult.NeedsConsent -> {
+                        pendingDeviceTrashPaths = res.affectedPaths
+                        pendingDeviceTrashSource = activeSource
+                        waitingConsent = true
+                        _deleteConsentRequests.tryEmit(res.request)
+                    }
+                    is DeviceTrashOperationResult.Unsupported -> {
+                        trashCandidates.forEach { entry ->
+                            when (repo.deleteEntry(entry.sourceId, entry.path)) {
+                                is AppResult.Success -> {
+                                    permanentDeleted++
+                                    removedPaths += entry.path
+                                }
+                                is AppResult.Failure -> failed++
+                            }
+                        }
+                    }
+                }
+            }
+
+            directTargets.forEach { entry ->
                 when (repo.deleteEntry(entry.sourceId, entry.path)) {
-                    is AppResult.Success -> deleted++
+                    is AppResult.Success -> {
+                        permanentDeleted++
+                        removedPaths += entry.path
+                    }
                     is AppResult.Failure -> failed++
                 }
             }
-            if (failed == 0) {
-                _messages.tryEmit(UiText.Plain("Deleted $deleted ${if (deleted == 1) "item" else "items"}"))
-            } else {
-                _messages.tryEmit(UiText.Plain("Deleted $deleted, failed $failed"))
+
+            if (removedPaths.isNotEmpty()) {
+                removeDeletedEntriesOptimistically(activeSource, removedPaths)
             }
-            refreshSource()
+            if (!waitingConsent || trashedCount > 0 || permanentDeleted > 0 || failed > 0) {
+                val summary = when {
+                    trashedCount > 0 && permanentDeleted == 0 && failed == 0 ->
+                        "Moved $trashedCount ${if (trashedCount == 1) "item" else "items"} to Device Trash"
+                    trashedCount > 0 && permanentDeleted > 0 && failed == 0 ->
+                        "Moved $trashedCount to Trash, deleted $permanentDeleted permanently"
+                    failed == 0 && permanentDeleted > 0 ->
+                        "Deleted $permanentDeleted ${if (permanentDeleted == 1) "item" else "items"}"
+                    failed > 0 ->
+                        "Removed ${trashedCount + permanentDeleted}, failed $failed"
+                    else -> null
+                }
+                if (summary != null) _messages.tryEmit(UiText.Plain(summary))
+            }
+            if (activeSource?.type != StorageProviderType.LOCAL) {
+                refreshSource(silent = true)
+            }
         }
     }
 
-    fun refreshSource() {
+    fun refreshSource(silent: Boolean = false) {
         val current = _multiSourceState.value
         val source = current.activeSource ?: return
         if (source.type == StorageProviderType.TELEGRAM) {
@@ -526,16 +647,46 @@ class FilesViewModel(
         }
         remoteThumbAttempted.clear()
         viewModelScope.launch {
+            val activeCloudCat = current.cloudCategory
             if (source.type == StorageProviderType.LOCAL && current.deviceCategory != DeviceFileCategory.FOLDERS) {
-                loadLocalCategoryEntries(source, current.deviceCategory)
+                loadLocalCategoryEntries(source, current.deviceCategory, silent = silent)
+            } else if (source.type == StorageProviderType.GOOGLE_DRIVE &&
+                activeCloudCat != null &&
+                activeCloudCat != DeviceFileCategory.FOLDERS
+            ) {
+                loadCloudCategoryEntries(source, activeCloudCat, silent = silent)
             } else {
                 loadSourceEntries(
                     source = source,
                     path = current.currentPath,
                     resetHistory = false,
                     customHistory = current.pathHistory,
-                    currentLabel = current.currentLabel
+                    currentLabel = current.currentLabel,
+                    silent = silent
                 )
+            }
+        }
+    }
+
+    private fun removeDeletedEntriesOptimistically(source: StorageSource?, deletedPaths: Set<String>) {
+        if (deletedPaths.isEmpty()) return
+        _multiSourceState.update { state ->
+            state.copy(
+                entries = state.entries.filterNot { it.path in deletedPaths },
+                selectedPaths = state.selectedPaths - deletedPaths,
+                remotePreviewPaths = state.remotePreviewPaths.filterKeys { key ->
+                    state.entries.none { it.entryId == key && it.path in deletedPaths }
+                }
+            )
+        }
+        if (source?.type == StorageProviderType.LOCAL) {
+            val repo = storageSourceRepository ?: return
+            val path = _multiSourceState.value.currentPath.takeIf { it.isNotBlank() }
+            viewModelScope.launch {
+                val space = runCatching { repo.freeAndTotalBytes(source.id, path) }.getOrNull() ?: return@launch
+                _multiSourceState.update {
+                    it.copy(storageFreeBytes = space.first, storageTotalBytes = space.second)
+                }
             }
         }
     }
@@ -599,9 +750,103 @@ class FilesViewModel(
         val repo = storageSourceRepository ?: return
         viewModelScope.launch {
             when (val res = repo.createFolder(source.id, current.currentPath, name)) {
-                is AppResult.Success -> refreshSource()
+                is AppResult.Success -> refreshSource(silent = true)
                 is AppResult.Failure -> _messages.tryEmit(res.error.toUiText())
             }
+        }
+    }
+
+    /**
+     * Uploads user-picked device files/folders directly into the active non-Telegram cloud source
+     * (e.g., Google Drive, S3, WebDAV, SMB, SFTP) without requiring Telegram sign-in.
+     */
+    fun uploadPickedToActiveSource(references: List<String>) {
+        if (references.isEmpty()) return
+        val current = _multiSourceState.value
+        val source = current.activeSource ?: return
+        if (source.type == StorageProviderType.TELEGRAM) return
+        val repo = storageSourceRepository ?: return
+        val targetParent = current.currentPath
+        val sourceLabel = source.displayName
+
+        activeBatchJob?.cancel()
+        activeBatchJob = viewModelScope.launch {
+            _workingCancellable.value = true
+            var succeeded = 0
+            var failed = 0
+            var lastError: UiText? = null
+            val expanded = withContext(Dispatchers.IO) {
+                references.flatMap { ref ->
+                    runCatching { fileImporter.expand(ref) }.getOrDefault(emptyList())
+                }
+            }
+            val total = expanded.size.coerceAtLeast(1)
+            for ((index, item) in expanded.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                val label = item.relativeFolder.substringAfterLast('/').takeIf { it.isNotBlank() }
+                    ?: "(${index + 1}/$total)"
+                _working.value = UiText.Resource(
+                    Res.string.files_uploading_to,
+                    label,
+                    sourceLabel
+                )
+                val destParent = if (item.relativeFolder.isNullOrBlank()) {
+                    targetParent
+                } else {
+                    val segments = item.relativeFolder.orEmpty()
+                        .split('/', '\\')
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                    var acc = targetParent
+                    for (seg in segments) {
+                        val created = repo.createFolder(source.id, acc, seg)
+                        acc = if (created is AppResult.Success) {
+                            created.value.path
+                        } else {
+                            if (acc.isBlank()) seg else "$acc/$seg"
+                        }
+                    }
+                    acc
+                }
+                val imported = withContext(Dispatchers.IO) {
+                    runCatching { fileImporter.import(item.reference) }.getOrNull()
+                }
+                if (imported == null) {
+                    failed++
+                    continue
+                }
+                try {
+                    val res = repo.uploadLocalFile(
+                        sourceId = source.id,
+                        parentPath = destParent,
+                        localFilePath = imported.path,
+                        fileName = imported.name
+                    )
+                    when (res) {
+                        is AppResult.Success -> succeeded++
+                        is AppResult.Failure -> {
+                            failed++
+                            lastError = res.error.toUiText()
+                        }
+                    }
+                } finally {
+                    withContext(Dispatchers.IO) {
+                        runCatching { fileImporter.discard(imported) }
+                    }
+                }
+            }
+            _working.value = null
+            _workingCancellable.value = false
+            when {
+                failed == 0 && succeeded > 0 -> _messages.tryEmit(
+                    UiText.Resource(Res.string.files_uploaded_summary, succeeded, sourceLabel)
+                )
+                succeeded > 0 && failed > 0 -> _messages.tryEmit(
+                    UiText.Resource(Res.string.files_upload_partial_summary, succeeded, failed)
+                )
+                lastError != null -> _messages.tryEmit(lastError)
+            }
+            refreshSource(silent = true)
         }
     }
 
@@ -609,20 +854,297 @@ class FilesViewModel(
         val repo = storageSourceRepository ?: return
         viewModelScope.launch {
             when (val res = repo.renameEntry(entry.sourceId, entry.path, newName)) {
-                is AppResult.Success -> refreshSource()
+                is AppResult.Success -> refreshSource(silent = true)
                 is AppResult.Failure -> _messages.tryEmit(res.error.toUiText())
             }
         }
     }
 
-    fun deleteSourceEntry(entry: StorageEntry) {
+    fun deleteSourceEntry(entry: StorageEntry, permanent: Boolean = false) {
+        trashOrDeleteEntries(listOf(entry), permanent = permanent)
+    }
+
+    fun setSourceSort(field: FileSortField, direction: SortDirection) {
+        _multiSourceState.update { state ->
+            state.copy(
+                sortField = field,
+                sortDirection = direction,
+                entries = sortStorageEntries(
+                    entries = state.entries,
+                    field = field,
+                    direction = direction,
+                    keepRootOrder = state.currentPath.isBlank() &&
+                        state.activeSource?.id == StorageSourceRepository.LOCAL_DEVICE_SOURCE_ID &&
+                        state.deviceCategory == DeviceFileCategory.FOLDERS
+                )
+            )
+        }
+    }
+
+    fun copySourceEntries(entries: List<StorageEntry>) {
+        val source = _multiSourceState.value.activeSource ?: return
+        if (entries.isEmpty() || source.type != StorageProviderType.LOCAL) return
+        _multiSourceState.update {
+            it.copy(
+                clipboard = LocalClipboardState(
+                    mode = LocalClipboardMode.COPY,
+                    sourceId = source.id,
+                    entries = entries
+                ),
+                selectedPaths = emptySet()
+            )
+        }
+        _messages.tryEmit(
+            UiText.Plain("Copied ${entries.size} item(s). Open destination folder and tap Paste Here.")
+        )
+    }
+
+    fun cutSourceEntries(entries: List<StorageEntry>) {
+        val source = _multiSourceState.value.activeSource ?: return
+        if (entries.isEmpty() || source.type != StorageProviderType.LOCAL) return
+        _multiSourceState.update {
+            it.copy(
+                clipboard = LocalClipboardState(
+                    mode = LocalClipboardMode.MOVE,
+                    sourceId = source.id,
+                    entries = entries
+                ),
+                selectedPaths = emptySet()
+            )
+        }
+        _messages.tryEmit(
+            UiText.Plain("Ready to move ${entries.size} item(s). Open destination folder and tap Paste Here.")
+        )
+    }
+
+    fun clearLocalClipboard() {
+        _multiSourceState.update { it.copy(clipboard = null) }
+    }
+
+    fun pasteLocalClipboard() {
         val repo = storageSourceRepository ?: return
-        viewModelScope.launch {
-            when (val res = repo.deleteEntry(entry.sourceId, entry.path)) {
-                is AppResult.Success -> refreshSource()
-                is AppResult.Failure -> _messages.tryEmit(res.error.toUiText())
+        val state = _multiSourceState.value
+        val source = state.activeSource ?: return
+        val clip = state.clipboard ?: return
+        if (source.type != StorageProviderType.LOCAL) return
+        val targetParent = state.currentPath.ifBlank {
+            if (source.id == StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID) {
+                source.rootPath.orEmpty()
+            } else {
+                ""
             }
         }
+        if (targetParent.isBlank()) {
+            _messages.tryEmit(UiText.Plain("Open a destination folder before pasting."))
+            return
+        }
+        viewModelScope.launch {
+            _working.value = UiText.Plain(
+                if (clip.mode == LocalClipboardMode.MOVE) "Moving ${clip.entries.size} item(s)..."
+                else "Copying ${clip.entries.size} item(s)..."
+            )
+            var succeeded = 0
+            var lastError: UiText? = null
+            for (entry in clip.entries) {
+                val res = if (clip.mode == LocalClipboardMode.MOVE) {
+                    repo.moveEntry(source.id, entry.path, targetParent)
+                } else {
+                    repo.copyEntry(source.id, entry.path, targetParent)
+                }
+                when (res) {
+                    is AppResult.Success -> succeeded++
+                    is AppResult.Failure -> lastError = res.error.toUiText()
+                }
+            }
+            _working.value = null
+            if (succeeded > 0) {
+                if (clip.mode == LocalClipboardMode.MOVE) {
+                    _multiSourceState.update { it.copy(clipboard = null) }
+                }
+                val verb = if (clip.mode == LocalClipboardMode.MOVE) "Moved" else "Copied"
+                _messages.tryEmit(UiText.Plain("$verb $succeeded item(s)."))
+                refreshSource(silent = true)
+            } else {
+                _messages.tryEmit(lastError ?: UiText.Plain("Paste failed."))
+            }
+        }
+    }
+
+    fun shareSourceEntries(entries: List<StorageEntry>) {
+        val localFiles = entries.filter { !it.isDirectory && !it.localPath.isNullOrBlank() }
+        if (localFiles.isEmpty()) return
+        val paths = localFiles.mapNotNull { it.localPath }
+        val mime = if (localFiles.size == 1) {
+            localFiles.first().mimeType.ifBlank { MimeTypes.fromFileName(localFiles.first().name) }
+        } else {
+            "*/*"
+        }
+        _shareRequests.tryEmit(ShareRequest(paths, mime))
+    }
+
+    fun compressSourceEntries(entries: List<StorageEntry>) {
+        val state = _multiSourceState.value
+        val source = state.activeSource ?: return
+        if (source.type != StorageProviderType.LOCAL || entries.isEmpty()) return
+        val firstFile = File(entries.first().localPath ?: entries.first().path)
+        val parentDir = when {
+            state.currentPath.isNotBlank() -> File(state.currentPath)
+            firstFile.parentFile != null -> firstFile.parentFile!!
+            else -> source.rootPath?.let(::File)
+        } ?: return
+        val baseName = if (entries.size == 1) {
+            entries.first().name.substringBeforeLast('.').ifBlank { entries.first().name }
+        } else {
+            "Arzhiva_Archive"
+        }
+        viewModelScope.launch {
+            _working.value = UiText.Plain("Compressing ${entries.size} item(s)...")
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (!parentDir.exists()) parentDir.mkdirs()
+                    val zipFile = uniqueChildFile(parentDir, "$baseName.zip")
+                    ZipOutputStream(zipFile.outputStream().buffered()).use { zos ->
+                        fun appendFile(file: File, entryPath: String) {
+                            if (file.isDirectory) {
+                                val normalized = if (entryPath.endsWith("/")) entryPath else "$entryPath/"
+                                zos.putNextEntry(ZipEntry(normalized))
+                                zos.closeEntry()
+                                file.listFiles().orEmpty().forEach { child ->
+                                    appendFile(child, "$normalized${child.name}")
+                                }
+                            } else if (file.isFile) {
+                                zos.putNextEntry(ZipEntry(entryPath))
+                                file.inputStream().buffered().use { it.copyTo(zos) }
+                                zos.closeEntry()
+                            }
+                        }
+                        entries.forEach { item ->
+                            val target = File(item.localPath ?: item.path)
+                            if (target.exists()) {
+                                appendFile(target, target.name)
+                            }
+                        }
+                    }
+                    zipFile
+                }
+            }
+            _working.value = null
+            result.onSuccess { zip ->
+                _multiSourceState.update { it.copy(selectedPaths = emptySet()) }
+                _messages.tryEmit(UiText.Plain("Created ${zip.name}"))
+                refreshSource(silent = true)
+            }.onFailure { err ->
+                _messages.tryEmit(UiText.Plain("Compress failed: ${err.message ?: "error"}"))
+            }
+        }
+    }
+
+    fun extractZipEntry(entry: StorageEntry) {
+        val state = _multiSourceState.value
+        val source = state.activeSource ?: return
+        val zipFile = File(entry.localPath ?: entry.path)
+        if (source.type != StorageProviderType.LOCAL || !zipFile.isFile) return
+        val parentDir = zipFile.parentFile ?: return
+        val folderName = zipFile.nameWithoutExtension.ifBlank { "Extracted" }
+        viewModelScope.launch {
+            _working.value = UiText.Plain("Extracting ${zipFile.name}...")
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val destDir = uniqueChildFile(parentDir, folderName)
+                    if (!destDir.mkdirs()) error("Could not create folder ${destDir.name}")
+                    val destCanonical = destDir.canonicalPath
+                    ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
+                        var zipEntry = zis.nextEntry
+                        while (zipEntry != null) {
+                            val outFile = File(destDir, zipEntry.name)
+                            val outCanonical = outFile.canonicalPath
+                            if (outCanonical != destCanonical &&
+                                !outCanonical.startsWith("$destCanonical${File.separator}")
+                            ) {
+                                throw SecurityException("Unsafe zip entry: ${zipEntry.name}")
+                            }
+                            if (zipEntry.isDirectory) {
+                                outFile.mkdirs()
+                            } else {
+                                outFile.parentFile?.mkdirs()
+                                outFile.outputStream().buffered().use { zis.copyTo(it) }
+                            }
+                            zis.closeEntry()
+                            zipEntry = zis.nextEntry
+                        }
+                    }
+                    destDir
+                }
+            }
+            _working.value = null
+            result.onSuccess { dir ->
+                _messages.tryEmit(UiText.Plain("Extracted to ${dir.name}"))
+                refreshSource(silent = true)
+            }.onFailure { err ->
+                _messages.tryEmit(UiText.Plain("Extract failed: ${err.message ?: "error"}"))
+            }
+        }
+    }
+
+    suspend fun computeEntrySha256(entry: StorageEntry): String? = withContext(Dispatchers.IO) {
+        val path = entry.localPath ?: entry.path
+        val file = File(path)
+        if (file.isFile && file.canRead()) Hashing.sha256(file) else null
+    }
+
+    private fun uniqueChildFile(parentDir: File, fileName: String): File {
+        var candidate = File(parentDir, fileName)
+        if (!candidate.exists()) return candidate
+        val dot = fileName.lastIndexOf('.')
+        val hasExt = dot > 0 && dot < fileName.length - 1
+        val stem = if (hasExt) fileName.substring(0, dot) else fileName
+        val ext = if (hasExt) fileName.substring(dot) else ""
+        var i = 1
+        while (candidate.exists()) {
+            candidate = File(parentDir, "$stem ($i)$ext")
+            i++
+        }
+        return candidate
+    }
+
+    private fun sortStorageEntries(
+        entries: List<StorageEntry>,
+        field: FileSortField,
+        direction: SortDirection,
+        keepRootOrder: Boolean
+    ): List<StorageEntry> {
+        if (keepRootOrder && field == FileSortField.NAME && direction == SortDirection.ASCENDING) {
+            return entries
+        }
+        val baseComparator: Comparator<StorageEntry> = when (field) {
+            FileSortField.NAME -> compareBy<StorageEntry> { it.name.lowercase() }
+            FileSortField.DATE_MODIFIED,
+            FileSortField.DATE_ADDED,
+            FileSortField.DATE_TAKEN -> compareBy<StorageEntry> { it.modifiedAt }
+                .thenBy { it.name.lowercase() }
+            FileSortField.SIZE -> compareBy<StorageEntry> { it.sizeBytes }
+                .thenBy { it.name.lowercase() }
+            FileSortField.TYPE -> compareBy<StorageEntry> {
+                if (it.isDirectory) "" else it.name.substringAfterLast('.', "").lowercase()
+            }.thenBy { it.name.lowercase() }
+            FileSortField.BACKUP_STATUS -> compareBy<StorageEntry> { it.name.lowercase() }
+        }
+        val directional = if (direction == SortDirection.DESCENDING) {
+            baseComparator.reversed()
+        } else {
+            baseComparator
+        }
+        return entries.sortedWith(
+            Comparator { a, b ->
+                if (a.isDirectory != b.isDirectory) {
+                    return@Comparator if (a.isDirectory) -1 else 1
+                }
+                if (a.isDirectory && field == FileSortField.SIZE) {
+                    return@Comparator a.name.lowercase().compareTo(b.name.lowercase())
+                }
+                directional.compare(a, b)
+            }
+        )
     }
 
     fun transferEntryToSource(
@@ -937,7 +1459,9 @@ class FilesViewModel(
         resetHistory: Boolean,
         customHistory: List<Pair<String, String>>? = null,
         currentLabel: String? = null,
-        includeHiddenOverride: Boolean? = null
+        includeHiddenOverride: Boolean? = null,
+        silent: Boolean = false,
+        cloudCategoryOverride: DeviceFileCategory? = null
     ) {
         val repo = storageSourceRepository ?: return
         val previousState = _multiSourceState.value
@@ -963,18 +1487,46 @@ class FilesViewModel(
                 selectedPaths = emptySet(),
                 showHidden = showHidden,
                 deviceCategory = DeviceFileCategory.FOLDERS,
+                cloudCategory = cloudCategoryOverride,
                 missingCategoryPermission = null,
-                loading = true,
+                loading = if (silent) it.loading else true,
                 error = null
             )
         }
         when (val res = repo.listEntries(source.id, path, includeHidden = showHidden)) {
             is AppResult.Success -> {
+                val space = if (source.type == StorageProviderType.LOCAL) {
+                    runCatching {
+                        repo.freeAndTotalBytes(source.id, path.takeIf { it.isNotBlank() })
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                val latestState = _multiSourceState.value
+                val sorted = sortStorageEntries(
+                    entries = res.value,
+                    field = latestState.sortField,
+                    direction = latestState.sortDirection,
+                    keepRootOrder = path.isBlank() &&
+                        source.id == StorageSourceRepository.LOCAL_DEVICE_SOURCE_ID
+                )
+                val downloadsPerm = if (source.id == StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID) {
+                    if (permissionChecker?.isGranted(AppPermission.ALL_FILES) == false) {
+                        AppPermission.ALL_FILES
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
                 _multiSourceState.update {
                     it.copy(
-                        entries = res.value,
+                        entries = sorted,
+                        missingCategoryPermission = downloadsPerm,
                         loading = false,
-                        error = null
+                        error = null,
+                        storageFreeBytes = space?.first,
+                        storageTotalBytes = space?.second
                     )
                 }
                 val indexed = res.value
@@ -997,7 +1549,8 @@ class FilesViewModel(
     private suspend fun loadLocalCategoryEntries(
         source: StorageSource,
         category: DeviceFileCategory,
-        includeHiddenOverride: Boolean? = null
+        includeHiddenOverride: Boolean? = null,
+        silent: Boolean = false
     ) {
         val repo = storageSourceRepository ?: return
         val previousState = _multiSourceState.value
@@ -1010,16 +1563,80 @@ class FilesViewModel(
                 showHidden = showHidden,
                 deviceCategory = category,
                 missingCategoryPermission = missingPermission,
-                loading = true,
+                loading = if (silent) it.loading else true,
                 error = null
             )
         }
         when (val res = repo.scanLocalCategory(source.id, category, includeHidden = showHidden)) {
             is AppResult.Success -> {
+                val space = runCatching { repo.freeAndTotalBytes(source.id, null) }.getOrNull()
+                val latestState = _multiSourceState.value
+                val sorted = sortStorageEntries(
+                    entries = res.value,
+                    field = latestState.sortField,
+                    direction = latestState.sortDirection,
+                    keepRootOrder = false
+                )
                 _multiSourceState.update {
                     it.copy(
-                        entries = res.value,
+                        entries = sorted,
                         missingCategoryPermission = missingPermissionFor(category),
+                        loading = false,
+                        error = null,
+                        storageFreeBytes = space?.first ?: it.storageFreeBytes,
+                        storageTotalBytes = space?.second ?: it.storageTotalBytes
+                    )
+                }
+                val indexed = res.value
+                viewModelScope.launch {
+                    unifiedSearchRepository?.indexEntries(source.id, indexed)
+                }
+            }
+            is AppResult.Failure -> {
+                _multiSourceState.update {
+                    it.copy(
+                        entries = emptyList(),
+                        missingCategoryPermission = missingPermissionFor(category),
+                        loading = false,
+                        error = res.error.toString()
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun loadCloudCategoryEntries(
+        source: StorageSource,
+        category: DeviceFileCategory,
+        includeHiddenOverride: Boolean? = null,
+        silent: Boolean = false
+    ) {
+        val repo = storageSourceRepository ?: return
+        val previousState = _multiSourceState.value
+        val showHidden = includeHiddenOverride ?: previousState.showHidden
+        _multiSourceState.update {
+            it.copy(
+                activeSource = source,
+                selectedPaths = emptySet(),
+                showHidden = showHidden,
+                cloudCategory = category,
+                missingCategoryPermission = null,
+                loading = if (silent) it.loading else true,
+                error = null
+            )
+        }
+        when (val res = repo.scanLocalCategory(source.id, category, includeHidden = showHidden)) {
+            is AppResult.Success -> {
+                val latestState = _multiSourceState.value
+                val sorted = sortStorageEntries(
+                    entries = res.value,
+                    field = latestState.sortField,
+                    direction = latestState.sortDirection,
+                    keepRootOrder = false
+                )
+                _multiSourceState.update {
+                    it.copy(
+                        entries = sorted,
                         loading = false,
                         error = null
                     )
@@ -1033,7 +1650,6 @@ class FilesViewModel(
                 _multiSourceState.update {
                     it.copy(
                         entries = emptyList(),
-                        missingCategoryPermission = missingPermissionFor(category),
                         loading = false,
                         error = res.error.toString()
                     )
@@ -1061,6 +1677,7 @@ class FilesViewModel(
         _refreshing.update { true }
         viewModelScope.launch {
             val startedAt = System.currentTimeMillis()
+            fileRepository.reconcileActiveLocalCopies()
             when (val result = syncRepository.fullResync()) {
                 is AppResult.Success -> {
                     val stats = result.value
@@ -1071,6 +1688,10 @@ class FilesViewModel(
                                 stats.inserted,
                                 stats.updated
                             )
+                        )
+                    } else if (stats.detachedFromRemote > 0) {
+                        _messages.tryEmit(
+                            UiText.Plain("Cleaned ${stats.detachedFromRemote} removed item(s)")
                         )
                     }
                 }
@@ -1177,7 +1798,8 @@ class FilesViewModel(
             sortDirection = prefs.sortDirection,
             showHidden = prefs.showHiddenFiles,
             loaded = true,
-            capabilities = capabilities
+            capabilities = capabilities,
+            isTelegramConfigured = prefs.onboardingComplete
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FilesUiState())
 
@@ -1555,6 +2177,8 @@ class FilesViewModel(
     val deleteConsentRequests = _deleteConsentRequests.asSharedFlow()
     private var pendingLocalCopyIds: List<String> = emptyList()
     private var pendingFreeUpAll: Boolean = false
+    private var pendingDeviceTrashPaths: List<String> = emptyList()
+    private var pendingDeviceTrashSource: StorageSource? = null
 
     fun deleteLocalCopies() {
         pendingFreeUpAll = false
@@ -1593,6 +2217,17 @@ class FilesViewModel(
     }
 
     fun retryLocalCopyRemoval() {
+        val devicePaths = pendingDeviceTrashPaths
+        if (devicePaths.isNotEmpty()) {
+            val source = pendingDeviceTrashSource ?: _multiSourceState.value.activeSource
+            pendingDeviceTrashPaths = emptyList()
+            pendingDeviceTrashSource = null
+            removeDeletedEntriesOptimistically(source, devicePaths.toSet())
+            _messages.tryEmit(
+                UiText.Plain("Moved ${devicePaths.size} ${if (devicePaths.size == 1) "item" else "items"} to Device Trash")
+            )
+            return
+        }
         if (pendingFreeUpAll) {
             freeUpBackedUpSpace()
         } else {

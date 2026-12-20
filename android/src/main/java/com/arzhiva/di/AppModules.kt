@@ -3,6 +3,7 @@ package com.arzhiva.di
 import com.arzhiva.core.common.commonModule
 import com.arzhiva.core.crypto.cryptoModule
 import com.arzhiva.core.dispatchers.dispatchersModule
+import com.arzhiva.core.downloader.downloaderModule
 import com.arzhiva.core.files.filesModule
 import com.arzhiva.core.media.mediaModule
 import com.arzhiva.core.network.networkModule
@@ -19,10 +20,11 @@ import com.arzhiva.data.local.preferences.preferencesModule
 import com.arzhiva.data.repository.localDataModule
 import com.arzhiva.presentation.presentationModule
 
-val appModules = listOf(
+val appModules = sharedModules + listOf(
     commonModule,
     cryptoModule,
     dispatchersModule,
+    downloaderModule,
     filesModule,
     mediaModule,
     networkModule,
@@ -38,4 +40,4 @@ val appModules = listOf(
     preferencesModule,
     localDataModule,
     presentationModule
-) + sharedModules
+)

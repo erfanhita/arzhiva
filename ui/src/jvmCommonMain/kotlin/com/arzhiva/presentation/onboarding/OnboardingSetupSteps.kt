@@ -95,6 +95,15 @@ import com.arzhiva.resources.onboarding_toggle_pictures
 import com.arzhiva.resources.onboarding_toggle_wifi_only
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import com.arzhiva.resources.onb_create_drive_desc
+import com.arzhiva.resources.onb_create_drive_title
+import com.arzhiva.resources.onb_drive_name_label
+import com.arzhiva.resources.onb_drive_photo_cd
+import com.arzhiva.resources.onb_drive_photo_hint
+import com.arzhiva.resources.onb_how_backup_body
+import com.arzhiva.resources.onb_how_backup_desc
+import com.arzhiva.resources.onb_how_backup_title
+import com.arzhiva.resources.onb_remove_photo_cd
 
 @Composable
 internal fun PermissionsStep(working: Boolean, onResolved: () -> Unit) {
@@ -179,8 +188,8 @@ internal fun ChannelSelectStep(
     if (needsDriveCreation && channels.isEmpty()) {
         OnboardingPage(
             icon = Icons.Filled.CloudQueue,
-            title = "Create your drive",
-            description = "Give your drive a name or photo if you'd like — both are optional and can be changed anytime.",
+            title = stringResource(Res.string.onb_create_drive_title),
+            description = stringResource(Res.string.onb_create_drive_desc),
             compact = true
         ) {
             Row(
@@ -212,7 +221,7 @@ internal fun ChannelSelectStep(
                     if (path != null) {
                         AsyncImage(
                             model = File(path),
-                            contentDescription = "Drive photo",
+                            contentDescription = stringResource(Res.string.onb_drive_photo_cd),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -232,14 +241,14 @@ internal fun ChannelSelectStep(
                         color = palette.inkPrimary
                     )
                     Text(
-                        text = "Tap to choose an image, or leave default",
+                        text = stringResource(Res.string.onb_drive_photo_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
                 }
                 if (drivePhotoPath != null) {
                     IconButton(onClick = { drivePhotoPath = null }, enabled = !working) {
-                        Icon(Icons.Filled.Close, contentDescription = "Remove photo", tint = palette.inkSecondary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(Res.string.onb_remove_photo_cd), tint = palette.inkSecondary, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -250,7 +259,7 @@ internal fun ChannelSelectStep(
                 value = driveName,
                 onValueChange = { driveName = it },
                 placeholder = "ARZHIVA",
-                label = "Drive name (optional)",
+                label = stringResource(Res.string.onb_drive_name_label),
                 supportingText = "Leave blank to use \"ARZHIVA\"",
                 modifier = Modifier.dpadExit()
             )
@@ -347,8 +356,8 @@ internal fun BackupSetupStep(
     val palette = LocalArzhivaPalette.current
     OnboardingPage(
         icon = Icons.Filled.CloudDone,
-        title = "How Backup Works",
-        description = "Automatic backup is off by default. Everything here is optional — you can set it up anytime in Settings → Backup.",
+        title = stringResource(Res.string.onb_how_backup_title),
+        description = stringResource(Res.string.onb_how_backup_desc),
         compact = true
     ) {
         ArzhivaGlassSurface(
@@ -369,7 +378,7 @@ internal fun BackupSetupStep(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "When enabled, ARZHIVA copies chosen device folders to your private drive in the background. Local files are kept on your device unless you explicitly enable cleanup later.",
+                    text = stringResource(Res.string.onb_how_backup_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.inkPrimary
                 )

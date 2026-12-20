@@ -47,6 +47,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.arzhiva.resources.Res
+import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_clear
 
 @Composable
 fun ArzhivaGlassTextField(
@@ -108,6 +111,7 @@ fun ArzhivaGlassTextField(
                 )
             }
             Box(modifier = Modifier.weight(1f)) {
+                val outerDirection = LocalLayoutDirection.current
                 val inputContent: @Composable () -> Unit = {
                     BasicTextField(
                         value = value,
@@ -127,13 +131,16 @@ fun ArzhivaGlassTextField(
                             .onFocusChanged { focused = it.isFocused }
                     ) { inner ->
                         if (value.isEmpty()) {
-                            Text(
-                                text = placeholder,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = palette.inkTertiary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides outerDirection) {
+                                Text(
+                                    text = placeholder,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.inkTertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                         inner()
                     }
@@ -229,7 +236,7 @@ fun ArzhivaSearchPill(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Clear",
+                    contentDescription = stringResource(Res.string.common_clear),
                     tint = palette.inkSecondary,
                     modifier = Modifier.size(14.dp)
                 )

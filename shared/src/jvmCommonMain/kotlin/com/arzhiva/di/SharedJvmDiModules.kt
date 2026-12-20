@@ -1,5 +1,7 @@
 package com.arzhiva.di
 
+import com.arzhiva.core.downloader.DirectHttpDownloadEngine
+import com.arzhiva.core.downloader.MediaDownloadCoordinator
 import com.arzhiva.core.files.NoteStore
 import com.arzhiva.core.files.StorageInspector
 import com.arzhiva.core.localsend.JvmLocalLanNetworkBinding
@@ -43,6 +45,7 @@ import com.arzhiva.data.sync.FolderPathResolver
 import com.arzhiva.data.sync.FolderStateSynchronizer
 import com.arzhiva.data.sync.IndexSnapshot
 import com.arzhiva.data.repository.KeyBackupRepositoryImpl
+import com.arzhiva.data.repository.MediaDownloadRepositoryImpl
 import com.arzhiva.data.repository.ProxyRepositoryImpl
 import com.arzhiva.data.repository.SettingsRepositoryImpl
 import com.arzhiva.data.repository.StorageSourceRepositoryImpl
@@ -53,6 +56,9 @@ import com.arzhiva.data.repository.TransferRepositoryImpl
 import com.arzhiva.data.repository.TrashRepositoryImpl
 import com.arzhiva.data.repository.UnifiedSearchRepositoryImpl
 import com.arzhiva.domain.localsend.LocalSendRepository
+import com.arzhiva.domain.downloader.MediaDownloadRepository
+import com.arzhiva.domain.model.AppLanguage
+import com.arzhiva.domain.model.DefaultAppLanguage
 import com.arzhiva.domain.pairing.DeviceSyncRepository
 import com.arzhiva.domain.repository.BackupRepository
 import com.arzhiva.domain.repository.CacheRepository
@@ -71,11 +77,15 @@ import com.arzhiva.domain.repository.TelegramAuthRepository
 import com.arzhiva.domain.repository.TransferRepository
 import com.arzhiva.domain.repository.TrashRepository
 import com.arzhiva.domain.repository.UnifiedSearchRepository
+import com.arzhiva.domain.storage.GoogleDriveOAuthClientConfig
 import com.arzhiva.domain.storage.SourceCredentialResolver
 import com.arzhiva.domain.storage.StorageProvider
 import com.arzhiva.domain.storage.StorageProviderRegistry
 import com.arzhiva.domain.usecase.RunStartupMaintenanceUseCase
 import com.arzhiva.domain.webdav.LocalWebDavController
+import com.arzhiva.providers.googledrive.GoogleDriveOAuthCallbackBus
+import com.arzhiva.providers.googledrive.GoogleDriveOAuthFlow
+import com.arzhiva.providers.googledrive.GoogleDriveStorageProvider
 import com.arzhiva.providers.local.JvmLocalFileSystemBridge
 import com.arzhiva.providers.local.LocalFileSystemBridge
 import com.arzhiva.providers.local.LocalStorageProvider
@@ -109,6 +119,8 @@ val transferEngineModule = module {
     singleOf(::MediaSourceFactory)
     singleOf(::TransferExecutor)
     singleOf(::TransferQueueDrainer)
+    singleOf(::DirectHttpDownloadEngine)
+    singleOf(::MediaDownloadCoordinator)
 }
 
 val repositoryModule = module {
@@ -121,6 +133,10 @@ val repositoryModule = module {
     singleOf(::FolderMerger)
     singleOf(::IndexSnapshot)
     singleOf(::FolderStateSynchronizer)
+    single { DefaultAppLanguage(AppLanguage.ENGLISH) }
+    single { GoogleDriveOAuthClientConfig() }
+    single { GoogleDriveOAuthCallbackBus() }
+    single { GoogleDriveOAuthFlow() }
     singleOf(::SettingsRepositoryImpl) bind SettingsRepository::class
     singleOf(::FileRepositoryImpl) bind FileRepository::class
     singleOf(::TrashRepositoryImpl) bind TrashRepository::class
@@ -142,7 +158,17 @@ val repositoryModule = module {
     singleOf(::LocalSendRepositoryImpl) bind LocalSendRepository::class
     singleOf(::DevicePairingCodec)
     single { LanPairingService(get()) }
-    singleOf(::DeviceSyncRepositoryImpl) bind DeviceSyncRepository::class
+    single<DeviceSyncRepository> {
+        DeviceSyncRepositoryImpl(
+            settingsRepository = get(),
+            wrappedKeyRepository = get(),
+            telegramAuthRepository = get(),
+            storageSourceRepository = get(),
+            pairingCodec = get(),
+            lanPairingService = get(),
+            downloaderEngine = getOrNull()
+        )
+    }
     singleOf(::EncryptedSourceCredentialStore) bind SourceCredentialResolver::class
     single<LocalFileSystemBridge> { JvmLocalFileSystemBridge(get()) }
     singleOf(::LocalStorageProvider) bind StorageProvider::class
@@ -151,11 +177,13 @@ val repositoryModule = module {
     singleOf(::WebDavStorageProvider) bind StorageProvider::class
     singleOf(::SmbStorageProvider) bind StorageProvider::class
     singleOf(::SftpStorageProvider) bind StorageProvider::class
+    single { GoogleDriveStorageProvider(credentialResolver = get(), oauthFlow = get()) } bind StorageProvider::class
     single { StorageProviderRegistry(getAll()) }
     singleOf(::StorageSourceRepositoryImpl) bind StorageSourceRepository::class
     singleOf(::UnifiedSearchRepositoryImpl) bind UnifiedSearchRepository::class
     singleOf(::TagRepositoryImpl) bind TagRepository::class
     singleOf(::FileVersionRepositoryImpl) bind FileVersionRepository::class
+    singleOf(::MediaDownloadRepositoryImpl) bind MediaDownloadRepository::class
     singleOf(::CrossSourceTransferCoordinator)
     single {
         SharedLocalWebDavServer(

@@ -3,6 +3,8 @@ package com.arzhiva.domain.repository
 import com.arzhiva.core.common.AppResult
 import com.arzhiva.domain.insights.CrossSourceMirrorGroup
 import com.arzhiva.domain.storage.DeviceFileCategory
+import com.arzhiva.domain.storage.DeviceTrashItem
+import com.arzhiva.domain.storage.DeviceTrashOperationResult
 import com.arzhiva.domain.storage.FileLocationBadge
 import com.arzhiva.domain.storage.StorageEntry
 import com.arzhiva.domain.storage.StorageProviderType
@@ -21,6 +23,8 @@ interface StorageSourceRepository {
     suspend fun getSource(id: String): StorageSource?
 
     suspend fun ensureLocalSource(): StorageSource
+
+    suspend fun ensureDownloadsSource(): StorageSource = ensureLocalSource()
 
     suspend fun addOrUpdateSource(
         source: StorageSource,
@@ -52,6 +56,16 @@ interface StorageSourceRepository {
 
     suspend fun createFolder(sourceId: String, parentPath: String, name: String): AppResult<StorageEntry>
 
+    suspend fun uploadLocalFile(
+        sourceId: String,
+        parentPath: String,
+        localFilePath: String,
+        fileName: String,
+        mimeType: String? = null
+    ): AppResult<StorageEntry> = AppResult.Failure(
+        com.arzhiva.core.common.AppError.UnsupportedOperation("Direct upload not supported")
+    )
+
     suspend fun renameEntry(sourceId: String, path: String, newName: String): AppResult<StorageEntry>
 
     suspend fun deleteEntry(sourceId: String, path: String): AppResult<Unit>
@@ -61,6 +75,30 @@ interface StorageSourceRepository {
         sourcePath: String,
         targetParentPath: String
     ): AppResult<StorageEntry>
+
+    suspend fun copyEntry(
+        sourceId: String,
+        sourcePath: String,
+        targetParentPath: String
+    ): AppResult<StorageEntry> =
+        AppResult.Failure(com.arzhiva.core.common.AppError.UnsupportedOperation("Copy not implemented"))
+
+    suspend fun freeAndTotalBytes(sourceId: String, path: String? = null): Pair<Long, Long>? = null
+
+    fun supportsDeviceTrash(): Boolean = false
+
+    suspend fun isMediaStoreTrashCandidate(path: String): Boolean = false
+
+    suspend fun moveToDeviceTrash(paths: List<String>): DeviceTrashOperationResult =
+        DeviceTrashOperationResult.Unsupported
+
+    suspend fun listDeviceTrash(): List<DeviceTrashItem> = emptyList()
+
+    suspend fun restoreDeviceTrash(items: List<DeviceTrashItem>): DeviceTrashOperationResult =
+        DeviceTrashOperationResult.Unsupported
+
+    suspend fun deleteDeviceTrashForever(items: List<DeviceTrashItem>): DeviceTrashOperationResult =
+        DeviceTrashOperationResult.Unsupported
 
     suspend fun indexEntryLocation(
         entry: StorageEntry,
@@ -87,4 +125,9 @@ interface StorageSourceRepository {
     ): AppResult<String> = AppResult.Failure(
         com.arzhiva.core.common.AppError.UnsupportedOperation("Preview unavailable")
     )
+
+    companion object {
+        const val LOCAL_DEVICE_SOURCE_ID = "local:device"
+        const val LOCAL_DOWNLOADS_SOURCE_ID = "local:downloads"
+    }
 }

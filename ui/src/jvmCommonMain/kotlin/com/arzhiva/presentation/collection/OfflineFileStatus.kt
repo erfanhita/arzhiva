@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.arzhiva.presentation.designsystem.LocalArzhivaPalette
 import com.arzhiva.resources.Res
 import com.arzhiva.resources.collection_offline_downloading
 import com.arzhiva.resources.collection_offline_not_downloaded
@@ -46,6 +47,7 @@ fun OfflineFileStatus(
                 )
 
                 OfflineFileState.DOWNLOADING -> {
+                    val palette = LocalArzhivaPalette.current
                     val label = stringResource(Res.string.collection_offline_downloading)
                     val ringModifier = Modifier
                         .size(16.dp)
@@ -53,11 +55,18 @@ fun OfflineFileStatus(
                     if (progress != null) {
                         CircularProgressIndicator(
                             progress = { progress },
+                            color = palette.accentPrimary,
+                            trackColor = palette.borderStrong.copy(alpha = 0.35f),
                             modifier = ringModifier,
                             strokeWidth = 2.dp
                         )
                     } else {
-                        CircularProgressIndicator(modifier = ringModifier, strokeWidth = 2.dp)
+                        CircularProgressIndicator(
+                            color = palette.accentPrimary,
+                            trackColor = palette.borderStrong.copy(alpha = 0.35f),
+                            modifier = ringModifier,
+                            strokeWidth = 2.dp
+                        )
                     }
                 }
 

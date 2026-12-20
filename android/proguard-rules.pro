@@ -52,3 +52,14 @@
 -dontwarn org.brotli.dec.**
 -dontwarn org.objectweb.asm.**
 -keep class coil3.svg.** { *; }
+-keep class coil3.network.** { *; }
+
+# Myket In-App Billing Client
+-keep class com.android.vending.billing.** { *; }
+-keep class ir.myket.billingclient.** { *; }
+-keep interface ir.myket.billingclient.** { *; }
+-dontwarn ir.myket.billingclient.**
+
+# Cafe Bazaar Poolakey
+-keep class ir.cafebazaar.poolakey.** { *; }
+-dontwarn ir.cafebazaar.poolakey.**

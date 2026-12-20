@@ -32,6 +32,9 @@ import com.arzhiva.presentation.designsystem.icons.filled.DeleteOutline
 import com.arzhiva.resources.Res
 import com.arzhiva.resources.common_cancel
 import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.dlg_delete_app_tg
+import com.arzhiva.resources.dlg_delete_app_tg_desc
+import com.arzhiva.resources.dlg_move_to_trash
 
 @Composable
 fun ConfirmDialog(
@@ -109,15 +112,15 @@ fun DeleteChoiceDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             DeleteOptionCard(
-                title = "Move to Trash",
+                title = stringResource(Res.string.dlg_move_to_trash),
                 subtitle = trashHint,
                 icon = Icons.Filled.DeleteOutline,
                 destructive = false,
                 onClick = onMoveToTrash
             )
             DeleteOptionCard(
-                title = "Delete from App & Telegram",
-                subtitle = "Erases from ARZHIVA and permanently deletes from Telegram now.",
+                title = stringResource(Res.string.dlg_delete_app_tg),
+                subtitle = stringResource(Res.string.dlg_delete_app_tg_desc),
                 icon = Icons.Filled.DeleteForever,
                 destructive = true,
                 onClick = onDeletePermanently

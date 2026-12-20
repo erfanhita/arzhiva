@@ -1,6 +1,8 @@
 package com.arzhiva.providers.local
 
 import com.arzhiva.domain.storage.DeviceFileCategory
+import com.arzhiva.domain.storage.DeviceTrashItem
+import com.arzhiva.domain.storage.DeviceTrashOperationResult
 import java.io.InputStream
 
 data class LocalFileEntry(
@@ -37,6 +39,10 @@ interface LocalFileSystemBridge {
 
     suspend fun move(sourcePath: String, targetParentPath: String): LocalFileEntry
 
+    suspend fun copy(sourcePath: String, targetParentPath: String): LocalFileEntry
+
+    suspend fun freeAndTotalBytes(path: String? = null): Pair<Long, Long>? = null
+
     suspend fun openRead(path: String, offset: Long = 0L): InputStream
 
     suspend fun write(
@@ -47,4 +53,19 @@ interface LocalFileSystemBridge {
     ): LocalFileEntry
 
     suspend fun exists(path: String): Boolean
+
+    val supportsDeviceTrash: Boolean get() = false
+
+    suspend fun isMediaStoreTrashCandidate(path: String): Boolean = false
+
+    suspend fun moveToDeviceTrash(paths: List<String>): DeviceTrashOperationResult =
+        DeviceTrashOperationResult.Unsupported
+
+    suspend fun listDeviceTrash(): List<DeviceTrashItem> = emptyList()
+
+    suspend fun restoreFromDeviceTrash(items: List<DeviceTrashItem>): DeviceTrashOperationResult =
+        DeviceTrashOperationResult.Unsupported
+
+    suspend fun deleteFromDeviceTrashForever(items: List<DeviceTrashItem>): DeviceTrashOperationResult =
+        DeviceTrashOperationResult.Unsupported
 }

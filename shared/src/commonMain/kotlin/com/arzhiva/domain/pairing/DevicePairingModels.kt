@@ -7,14 +7,28 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class SyncedCloudSourcePayload(
+    val id: String,
+    val type: String,
+    val displayName: String,
+    val rootPath: String? = null,
+    val endpoint: String? = null,
+    val isEnabled: Boolean = true,
+    val isDefault: Boolean = false,
+    val secretJson: String? = null
+)
+
+@Serializable
 data class DevicePairingPayload(
     val version: Int = 1,
     val sourceDeviceName: String,
-    val apiId: Int,
-    val apiHash: String,
+    val apiId: Int = 0,
+    val apiHash: String = "",
     val activeStorageChatId: Long? = null,
     val contentKeyBase64: String? = null,
     val conflictPolicy: String = "KEEP_BOTH",
+    val cloudSources: List<SyncedCloudSourcePayload> = emptyList(),
+    val youtubeCookiesNetscape: String? = null,
     val createdAtEpochMs: Long = 0L
 )
 
@@ -64,7 +78,11 @@ data class DevicePairingImportResult(
     val sourceDeviceName: String,
     val importedEncryptionKey: Boolean,
     val syncedVaultChatId: Long?,
-    val requiresTelegramSignIn: Boolean
+    val requiresTelegramSignIn: Boolean,
+    val importedTelegramCredentials: Boolean = true,
+    val importedCloudCount: Int = 0,
+    val importedCloudNames: List<String> = emptyList(),
+    val importedYouTubeSession: Boolean = false
 )
 
 interface DeviceSyncRepository {

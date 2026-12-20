@@ -26,6 +26,8 @@ dependencyResolutionManagement {
         maven("https://jitpack.io") {
             content {
                 includeGroup("com.github.tdlibx")
+                includeGroupByRegex("com\\.github\\.cafebazaar(\\..*)?")
+                includeGroupByRegex("com\\.github\\.myketstore(\\..*)?")
             }
         }
         maven("https://mvn.mchv.eu/repository/mchv/") {

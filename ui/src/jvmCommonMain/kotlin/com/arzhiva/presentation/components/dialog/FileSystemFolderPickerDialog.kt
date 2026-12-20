@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.arzhiva.presentation.designsystem.desktopHorizontalScroll
 import com.arzhiva.presentation.designsystem.icons.ArzhivaIcons as Icons
 import com.arzhiva.presentation.designsystem.icons.automirrored.filled.ArrowBack
 import com.arzhiva.presentation.designsystem.icons.filled.CreateNewFolder
@@ -177,7 +178,7 @@ fun FileSystemFolderPickerDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .desktopHorizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         quickChips.forEach { chip ->

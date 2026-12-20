@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -18,10 +19,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.arzhiva.core.common.AppNotifications
+import com.arzhiva.core.downloader.UrlExtractorUtils
 import com.arzhiva.core.files.PendingShare
 import com.arzhiva.core.media.PipController
 import com.arzhiva.core.pairing.DevicePairingCodec
 import com.arzhiva.domain.repository.SettingsRepository
+import com.arzhiva.providers.googledrive.GoogleDriveOAuthCallbackBus
 import com.arzhiva.presentation.platform.ProvidePlatformActions
 import com.arzhiva.presentation.platform.ProvideTvFocus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +38,7 @@ class MainActivity : FragmentActivity() {
 
     private val settingsRepository: SettingsRepository by inject()
     private val pipController: PipController by inject()
+    private val googleDriveOAuthCallbackBus: GoogleDriveOAuthCallbackBus by inject()
 
 
     /**
@@ -93,17 +97,40 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        val rawViewUri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data?.toString()
+        if (GoogleDriveOAuthCallbackBus.isGoogleOAuthRedirect(rawViewUri)) {
+            Log.i("ArzhivaGDrive", "onIntent redirect received scheme=${intent?.data?.scheme} path=${intent?.data?.path}")
+            googleDriveOAuthCallbackBus.offerRedirectUri(rawViewUri!!)
+            return
+        }
         val pairCode = pairingCodeFrom(intent)
         if (!pairCode.isNullOrBlank()) {
             pendingShare.offerPairingCode(pairCode)
         }
         val shared = sharedUris(intent)
+        val viewedHttpUrl = intent?.takeIf { it.action == Intent.ACTION_VIEW }
+            ?.data
+            ?.takeIf { uri ->
+                uri.scheme.equals("http", ignoreCase = true) ||
+                    uri.scheme.equals("https", ignoreCase = true)
+            }
+            ?.toString()
+            ?.takeIf { UrlExtractorUtils.isValidHttpUrl(it) }
         val sharedText = intent?.takeIf { it.action == Intent.ACTION_SEND }
             ?.getStringExtra(Intent.EXTRA_TEXT)
+        val sharedMediaUrl = viewedHttpUrl ?: if (shared.isEmpty()) {
+            UrlExtractorUtils.extractFirstHttpUrl(sharedText)
+        } else null
+
         pendingShare.offer(shared.map { it.toString() })
-        pendingShare.offerText(sharedText)
+        if (!sharedMediaUrl.isNullOrBlank()) {
+            pendingShare.offerMediaUrl(sharedMediaUrl)
+        } else {
+            pendingShare.offerText(sharedText)
+        }
         destination.value = when {
             shared.isNotEmpty() -> AppNotifications.DESTINATION_FILES
+            !sharedMediaUrl.isNullOrBlank() -> AppNotifications.DESTINATION_DOWNLOADER
             !sharedText.isNullOrBlank() -> AppNotifications.DESTINATION_NOTE
             else -> destinationOf(intent)
         }

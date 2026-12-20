@@ -178,6 +178,7 @@ import com.arzhiva.resources.item_count
 import com.arzhiva.resources.note_edit_action
 import com.arzhiva.resources.preview_add_favorites
 import com.arzhiva.resources.preview_archive
+import com.arzhiva.resources.preview_no_copy_available
 import com.arzhiva.resources.preview_archive_format_title
 import com.arzhiva.resources.preview_archive_packed_summary
 import com.arzhiva.resources.preview_archive_packed_summary_saved
@@ -214,6 +215,8 @@ import com.arzhiva.presentation.preview.pdf.PdfPreview
 import com.arzhiva.presentation.preview.player.PlayFailure
 import com.arzhiva.presentation.preview.player.PlayerSession
 import com.arzhiva.presentation.preview.link.SavedLink
+import com.arzhiva.resources.common_delete
+import com.arzhiva.resources.common_delete_item_title
 
 @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -398,6 +401,7 @@ fun PreviewScreen(
                     dataSourceFactory = dataSourceFactory,
                     onDownload = { viewModel.download(file) },
                     chromeVisible = chromeVisible,
+                    holdControlsVisible = showOverflow || infoTarget != null || renameTarget != null || deleteTarget != null,
                     allowBackgroundPlayback = backgroundPlayback,
                     preferredAudioLanguage = preferredAudioLanguage,
                     preferredSubtitleLanguage = preferredSubtitleLanguage,
@@ -405,6 +409,7 @@ fun PreviewScreen(
                     onPreferredSubtitleLanguage = viewModel::setPreferredSubtitleLanguage,
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     onChromeRequested = { visible -> chromeVisible = visible },
+                    onRetry = { viewModel.retry(file) },
                     playerSession = playerSession
                 )
             }
@@ -468,7 +473,9 @@ fun PreviewScreen(
                                 forceLtrText = true
                             )
                         }
-                        if (MimeTypes.isText(currentFile.mimeType)) {
+                        if (MimeTypes.isText(currentFile.mimeType, currentFile.name) &&
+                            !currentFile.id.startsWith("local:")
+                        ) {
                             ArzhivaGlassIconButton(
                                 icon = Icons.Filled.Edit,
                                 contentDescription = stringResource(Res.string.note_edit_action),
@@ -515,7 +522,7 @@ fun PreviewScreen(
                             val trashLabel = if (currentFile.hasRemoteCopy) {
                                 stringResource(Res.string.common_move_trash)
                             } else {
-                                "Delete"
+                                stringResource(Res.string.common_delete)
                             }
                             ActionMenu(
                                 expanded = showOverflow,
@@ -655,9 +662,9 @@ fun PreviewScreen(
             )
         } else {
             ConfirmDialog(
-                title = "Delete ${file.name}?",
+                title = stringResource(Res.string.common_delete_item_title, file.name),
                 message = "Permanently delete \"${file.name}\" from this device?",
-                confirmLabel = "Delete",
+                confirmLabel = stringResource(Res.string.common_delete),
                 destructive = true,
                 onConfirm = {
                     viewModel.deletePermanently(file)
@@ -681,6 +688,7 @@ private fun PreviewPage(
     dataSourceFactory: TelegramDataSourceFactory,
     onDownload: () -> Unit,
     chromeVisible: Boolean,
+    holdControlsVisible: Boolean = false,
     allowBackgroundPlayback: Boolean,
     preferredAudioLanguage: String,
     preferredSubtitleLanguage: String,
@@ -688,6 +696,7 @@ private fun PreviewPage(
     onPreferredSubtitleLanguage: (String) -> Unit,
     onToggleChrome: () -> Unit,
     onChromeRequested: (Boolean) -> Unit,
+    onRetry: () -> Unit = {},
     loadLinkMetadata: suspend (String) -> LinkMetadata?,
     playerSession: PlayerSession,
     storedTextScale: Float,
@@ -777,12 +786,14 @@ private fun PreviewPage(
                 dataSourceFactory = dataSourceFactory,
                 isActivePage = isActivePage,
                 controlsVisible = chromeVisible,
+                holdControlsVisible = holdControlsVisible,
                 allowBackgroundPlayback = allowBackgroundPlayback,
                 preferredAudioLanguage = preferredAudioLanguage,
                 preferredSubtitleLanguage = preferredSubtitleLanguage,
                 onPreferredAudioLanguage = onPreferredAudioLanguage,
                 onPreferredSubtitleLanguage = onPreferredSubtitleLanguage,
                 onControlsVisibilityChanged = onChromeRequested,
+                onRetry = onRetry,
                 session = playerSession
             )
 
@@ -826,7 +837,7 @@ private fun PreviewPage(
                 .padding(previewContentPadding())
         ) {
             val linkContext = LocalContext.current
-            if (MimeTypes.isMarkdown(file.mimeType)) {
+            if (MimeTypes.isMarkdown(file.mimeType, file.name)) {
                 MarkdownText(
                     text = content.text,
                     textScale = textScale,
@@ -872,7 +883,10 @@ private fun PreviewPage(
             onAction = if (file.hasLocalCopy) null else onDownload
         )
 
-        is PreviewContent.Failed -> ErrorState(message = stringResource(content.messageRes))
+        is PreviewContent.Failed -> ErrorState(
+            message = stringResource(content.messageRes),
+            onRetry = if (content.messageRes != Res.string.preview_no_copy_available) onRetry else null
+        )
     }
 }
 

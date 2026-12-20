@@ -123,7 +123,7 @@ class LocalSendClient(
             failureMapper = { err ->
                 if (lanBinding.isVpnActive() && isSocketBlockedError(err)) {
                     AppResult.Failure(
-                        AppError.PermissionDenied("VPN is blocking local Wi-Fi. Enable Allow LAN in your VPN app.")
+                        AppError.PermissionDenied("Local Wi-Fi is blocked by a network filter or firewall. Enable local network (LAN) access.")
                     )
                 } else {
                     AppResult.Failure(AppError.NetworkUnavailable)
@@ -211,7 +211,7 @@ class LocalSendClient(
         failureMapper = { t ->
             if (lanBinding.isVpnActive() && isSocketBlockedError(t)) {
                 AppResult.Failure(
-                    AppError.PermissionDenied("VPN is blocking local Wi-Fi. Enable Allow LAN in your VPN settings.")
+                    AppError.PermissionDenied("Local Wi-Fi is blocked by a network filter or firewall. Enable local network (LAN) access.")
                 )
             } else {
                 AppResult.Failure(AppError.TransferFailed(t.message ?: "Could not reach ${peer.alias}"))

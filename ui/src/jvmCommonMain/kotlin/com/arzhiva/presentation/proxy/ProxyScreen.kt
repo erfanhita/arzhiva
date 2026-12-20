@@ -155,6 +155,7 @@ import com.arzhiva.resources.proxy_username_optional
 import java.util.UUID
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import com.arzhiva.resources.proxy_subtitle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -188,7 +189,7 @@ fun ProxyScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             ArzhivaTopBar(
                 title = stringResource(Res.string.proxy_title),
-                subtitle = "MTProto, SOCKS5 & HTTP Tunneling",
+                subtitle = stringResource(Res.string.proxy_subtitle),
                 onBack = onBack,
                 backContentDescription = stringResource(Res.string.common_back),
                 actions = {

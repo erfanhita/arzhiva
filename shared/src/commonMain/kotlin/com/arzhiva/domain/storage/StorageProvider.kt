@@ -79,4 +79,16 @@ interface StorageProvider {
     suspend fun move(containerId: String, objectId: String, destinationFolderId: String?): AppResult<Unit>
 
     suspend fun verifyIntegrity(containerId: String, objectId: String, expectedSha256: String): AppResult<Boolean>
+
+    suspend fun copyEntry(
+        source: StorageSource,
+        sourcePath: String,
+        targetParentPath: String
+    ): AppResult<StorageEntry> =
+        AppResult.Failure(AppError.UnsupportedOperation("Copy is not available for ${type.displayName}"))
+
+    suspend fun freeAndTotalBytes(
+        source: StorageSource,
+        path: String? = null
+    ): Pair<Long, Long>? = null
 }

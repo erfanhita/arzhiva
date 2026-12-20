@@ -347,10 +347,99 @@ open class JvmLocalFileSystemBridge(
             val source = File(sourcePath)
             if (!source.exists()) throw IOException("Not found: $sourcePath")
             val targetDir = resolveWritableDir(targetParentPath)
-            val target = File(targetDir, source.name)
-            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            val sourceCanonical = runCatching { source.canonicalPath }.getOrDefault(source.absolutePath)
+            val dirCanonical = runCatching { targetDir.canonicalPath }.getOrDefault(targetDir.absolutePath)
+            if (source.parentFile?.let { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) } == dirCanonical) {
+                return@withContext source.toLocalEntry(targetDir.absolutePath)
+            }
+            if (source.isDirectory && (dirCanonical == sourceCanonical || dirCanonical.startsWith("$sourceCanonical${File.separator}"))) {
+                throw IOException("Cannot move a folder into itself")
+            }
+            val target = resolveUniqueDestination(targetDir, source.name)
+            val movedDirectly = runCatching {
+                Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }.isSuccess
+            if (!movedDirectly) {
+                copyRecursivelyInternal(source, target)
+                if (!source.deleteRecursively()) {
+                    throw IOException("Copied to destination, but could not remove original: ${source.name}")
+                }
+            }
             target.toLocalEntry(targetDir.absolutePath)
         }
+
+    override suspend fun copy(sourcePath: String, targetParentPath: String): LocalFileEntry =
+        withContext(Dispatchers.IO) {
+            val source = File(sourcePath)
+            if (!source.exists()) throw IOException("Not found: $sourcePath")
+            val targetDir = resolveWritableDir(targetParentPath)
+            val sourceCanonical = runCatching { source.canonicalPath }.getOrDefault(source.absolutePath)
+            val dirCanonical = runCatching { targetDir.canonicalPath }.getOrDefault(targetDir.absolutePath)
+            if (source.isDirectory && (dirCanonical == sourceCanonical || dirCanonical.startsWith("$sourceCanonical${File.separator}"))) {
+                throw IOException("Cannot copy a folder into itself")
+            }
+            val target = resolveUniqueDestination(targetDir, source.name)
+            copyRecursivelyInternal(source, target)
+            target.toLocalEntry(targetDir.absolutePath)
+        }
+
+    override suspend fun freeAndTotalBytes(path: String?): Pair<Long, Long>? =
+        withContext(Dispatchers.IO) {
+            val candidates = listOfNotNull(
+                path?.takeIf { it.isNotBlank() && !it.startsWith("content://") }?.let(::File),
+                storagePaths.externalStorageRoot,
+                storagePaths.filesDir,
+                System.getProperty("user.home")?.takeIf { it.isNotBlank() }?.let(::File)
+            )
+            for (raw in candidates) {
+                var dir: File? = raw
+                while (dir != null && !dir.exists()) {
+                    dir = dir.parentFile
+                }
+                if (dir != null && dir.totalSpace > 0L) {
+                    return@withContext dir.usableSpace.coerceAtLeast(0L) to dir.totalSpace
+                }
+            }
+            null
+        }
+
+    private fun resolveUniqueDestination(targetDir: File, originalName: String): File {
+        var candidate = File(targetDir, originalName)
+        if (!candidate.exists()) return candidate
+        val dotIdx = originalName.lastIndexOf('.')
+        val hasExt = dotIdx > 0 && dotIdx < originalName.length - 1
+        val stem = if (hasExt) originalName.substring(0, dotIdx) else originalName
+        val ext = if (hasExt) originalName.substring(dotIdx) else ""
+        var index = 1
+        while (candidate.exists()) {
+            candidate = File(targetDir, "$stem ($index)$ext")
+            index++
+        }
+        return candidate
+    }
+
+    private fun copyRecursivelyInternal(source: File, target: File) {
+        if (source.isDirectory) {
+            if (!target.exists() && !target.mkdirs()) {
+                throw IOException("Could not create folder: ${target.absolutePath}")
+            }
+            source.listFiles().orEmpty().forEach { child ->
+                copyRecursivelyInternal(child, File(target, child.name))
+            }
+        } else {
+            target.parentFile?.let { parent ->
+                if (!parent.exists() && !parent.mkdirs()) {
+                    throw IOException("Could not create parent folder: ${parent.absolutePath}")
+                }
+            }
+            source.inputStream().use { input ->
+                target.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            target.setLastModified(System.currentTimeMillis())
+        }
+    }
 
     override suspend fun openRead(path: String, offset: Long): InputStream =
         withContext(Dispatchers.IO) {

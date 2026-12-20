@@ -140,6 +140,12 @@ interface FileRepository {
     /** So a copy deleted outside the app stops looking downloaded. */
     suspend fun reconcileLocalCopies(ids: List<String>)
 
+    /** Clears broken localPath pointers in the active drive so stale files purge on refresh. */
+    suspend fun reconcileActiveLocalCopies() = Unit
+
+    /** Removes a file (or detaches its remote mapping if a local file still exists) after confirming it was deleted on Telegram. */
+    suspend fun pruneDeletedRemoteEntry(fileId: String) = Unit
+
     /**
      * Editing replaces the stored copy and its message, so the upload path keeps owning encryption
      * and manifests.

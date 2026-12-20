@@ -211,7 +211,7 @@ class UpdateChecker(
             }
         }
 
-        private fun defaultHttpFetch(endpoint: String, headers: Map<String, String>): String {
+        internal fun defaultHttpFetch(endpoint: String, headers: Map<String, String>): String {
             val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = TIMEOUT_MS

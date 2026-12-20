@@ -231,10 +231,10 @@ class TransferQueueDrainer(
 
                 is TransferOutcome.Failed -> {
                     attempt++
-                    val effectiveRetries = if (outcome.connectionUnavailable) {
-                        minOf(maxRetries, MAX_UNREACHABLE_RETRIES)
-                    } else {
-                        maxRetries
+                    val effectiveRetries = when {
+                        outcome.permanent -> 0
+                        outcome.connectionUnavailable -> minOf(maxRetries, MAX_UNREACHABLE_RETRIES)
+                        else -> maxRetries
                     }
                     if (attempt > effectiveRetries) {
                         withContext(NonCancellable) {

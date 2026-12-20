@@ -317,7 +317,7 @@ class S3StorageProvider(
                     AppError.TransferFailed("Could not reach server (${e.message ?: "unknown host"}). Check your Endpoint URL and internet connection.")
                 )
             } catch (_: SocketTimeoutException) {
-                AppResult.Failure(AppError.TransferFailed("Connection timed out. Check your Endpoint URL or VPN/network."))
+                AppResult.Failure(AppError.TransferFailed("Connection timed out. Check your Endpoint URL or network connection."))
             } catch (e: ConnectException) {
                 AppResult.Failure(AppError.TransferFailed("Could not connect to server: ${e.message ?: "connection refused"}"))
             } catch (e: SSLException) {

@@ -148,6 +148,11 @@ import com.arzhiva.resources.error_image_unreadable
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import com.arzhiva.resources.ch_connect_external_webdav
+import com.arzhiva.resources.ch_open_system_files
+import com.arzhiva.resources.ch_webdav_desc
+import com.arzhiva.resources.ch_webdav_subtitle
+import com.arzhiva.resources.ch_webdav_title
 
 @Composable
 internal fun AndroidFilesBridgeCard(
@@ -160,8 +165,8 @@ internal fun AndroidFilesBridgeCard(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ArzhivaSectionHeader(
-            title = "Phone Files App & External WebDAV",
-            subtitle = "Zero setup needed for Android's built-in Files app"
+            title = stringResource(Res.string.ch_webdav_title),
+            subtitle = stringResource(Res.string.ch_webdav_subtitle)
         )
         ArzhivaGlassSurface(
             variant = ArzhivaGlassVariant.TINTED,
@@ -175,7 +180,7 @@ internal fun AndroidFilesBridgeCard(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "ARZHIVA automatically appears inside Android's system Files app — no WebDAV address or browser needed. Want to connect to an external WebDAV / Nextcloud server instead?",
+                    text = stringResource(Res.string.ch_webdav_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.inkSecondary
                 )
@@ -184,12 +189,12 @@ internal fun AndroidFilesBridgeCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ArzhivaPrimaryButton(
-                        text = "Open System Files App",
+                        text = stringResource(Res.string.ch_open_system_files),
                         icon = Icons.Filled.FolderOpen,
                         onClick = onOpenFilesApp
                     )
                     ArzhivaSecondaryButton(
-                        text = "Connect External WebDAV",
+                        text = stringResource(Res.string.ch_connect_external_webdav),
                         icon = Icons.Filled.CloudQueue,
                         onClick = onConnectRemoteWebDav
                     )

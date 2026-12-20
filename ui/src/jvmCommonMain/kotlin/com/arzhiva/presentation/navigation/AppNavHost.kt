@@ -7,8 +7,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import com.arzhiva.domain.repository.StorageSourceRepository
 import com.arzhiva.domain.storage.DeviceFileCategory
 import com.arzhiva.presentation.channels.ChannelsScreen
+import org.koin.compose.viewmodel.koinViewModel
 import com.arzhiva.presentation.collection.CollectionScreen
 import com.arzhiva.presentation.files.FilesScreen
 import com.arzhiva.presentation.home.HomeScreen
@@ -61,24 +63,8 @@ fun AppNavHost(
         composable<Route.Onboarding> {
             OnboardingScreen(
                 onOpenProxy = { navController.navigateOnce(Route.Proxy) },
-                onFinished = {
-                    if (navController.previousBackStackEntry != null) {
-                        navController.popBackStackOnce()
-                    } else {
-                        navController.navigateOnce(Route.Home) {
-                            popUpTo(Route.Onboarding) { inclusive = true }
-                        }
-                    }
-                },
-                onCancel = {
-                    if (navController.previousBackStackEntry != null) {
-                        navController.popBackStackOnce()
-                    } else {
-                        navController.navigateOnce(Route.Home) {
-                            popUpTo(Route.Onboarding) { inclusive = true }
-                        }
-                    }
-                },
+                onFinished = { exitOnboarding(navController) },
+                onCancel = { exitOnboarding(navController) },
                 initialPairingCode = pendingPairingCode,
                 onConsumePairingCode = onConsumePairingCode
             )
@@ -97,7 +83,7 @@ fun AppNavHost(
                     onOpenCollection = { type ->
                         navController.navigateOnce(Route.Collection(type.name))
                     },
-                    onOpenTrash = { navController.navigateOnce(Route.Trash) },
+                    onOpenTrash = { navController.navigateOnce(Route.Trash()) },
                     onOpenTransfers = { navController.navigateOnce(Route.Transfers) },
                     onOpenChannels = { navController.navigateOnce(Route.Channels) },
                     onOpenBackupSettings = {
@@ -125,7 +111,12 @@ fun AppNavHost(
                         )
                     },
                     onOpenNearby = { navController.navigateOnce(Route.Nearby) },
-                    onConnectTelegram = { navController.navigateOnce(Route.Onboarding) }
+                    onConnectTelegram = { navController.navigateOnce(Route.Onboarding) },
+                    onOpenDownloader = {
+                        navController.navigateOnce(
+                            Route.Files(sourceId = StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID)
+                        )
+                    }
                 )
             }
         }
@@ -175,7 +166,10 @@ fun AppNavHost(
                         )
                     },
                     onOpenNearby = { navController.navigateOnce(Route.Nearby) },
-                    onConnectTelegram = { navController.navigateOnce(Route.Onboarding) }
+                    onOpenTrash = { navController.navigateOnce(Route.Trash()) },
+                    onOpenDeviceTrash = { navController.navigateOnce(Route.Trash(source = "device")) },
+                    onConnectTelegram = { navController.navigateOnce(Route.Onboarding) },
+                    downloaderViewModel = koinViewModel()
                 )
             }
         }
@@ -201,7 +195,8 @@ fun AppNavHost(
                             Route.NoteEditor(fileId = fileId, title = title)
                         )
                     },
-                    onBack = { navController.popBackStackOnce() }
+                    onBack = { navController.popBackStackOnce() },
+                    onConnectTelegram = { navController.navigateOnce(Route.Onboarding) }
                 )
             }
         }
@@ -227,7 +222,8 @@ fun AppNavHost(
                             Route.NoteEditor(fileId = fileId, title = title)
                         )
                     },
-                    onBack = { navController.popBackStackOnce() }
+                    onBack = { navController.popBackStackOnce() },
+                    onConnectTelegram = { navController.navigateOnce(Route.Onboarding) }
                 )
             }
         }
@@ -252,6 +248,11 @@ fun AppNavHost(
                     onBack = null,
                     onOpenPreview = { fileId ->
                         navController.navigateOnce(Route.Preview(fileId = fileId))
+                    },
+                    onOpenDownloader = {
+                        navController.navigateOnce(
+                            Route.Files(sourceId = StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID)
+                        )
                     }
                 )
             }
@@ -304,8 +305,16 @@ fun AppNavHost(
                 }
             )
         }
-        composable<Route.Trash> {
-            TrashScreen(onBack = { navController.popBackStackOnce() })
+        composable<Route.Trash> { entry ->
+            val route = runCatching { entry.toRoute<Route.Trash>() }.getOrNull()
+            TrashScreen(
+                onBack = { navController.popBackStackOnce() },
+                initialTab = if (route?.source == "device") {
+                    com.arzhiva.presentation.trash.TrashTab.DEVICE
+                } else {
+                    com.arzhiva.presentation.trash.TrashTab.CLOUD
+                }
+            )
         }
         composable<Route.Settings> {
             UnderBottomBar {
@@ -313,7 +322,8 @@ fun AppNavHost(
                     onBack = null,
                     onOpenSection = { section ->
                         navController.navigateOnce(Route.SettingsSection(section.name))
-                    }
+                    },
+                    onConnectTelegram = { navController.navigateOnce(Route.Onboarding) }
                 )
             }
         }
@@ -332,7 +342,8 @@ fun AppNavHost(
                     navController.navigateOnce(Route.Home) {
                         popUpTo(0) { inclusive = true }
                     }
-                }
+                },
+                onConnectTelegram = { navController.navigateOnce(Route.Onboarding) }
             )
         }
         composable<Route.Exclusions> {

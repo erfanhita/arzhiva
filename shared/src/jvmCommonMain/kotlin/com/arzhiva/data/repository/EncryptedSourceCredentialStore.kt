@@ -29,6 +29,11 @@ class EncryptedSourceCredentialStore(
         }
     }
 
+    override suspend fun saveDecryptedSecret(source: StorageSource, rawJson: String) {
+        val key = source.credentialsKey?.takeIf { it.isNotBlank() } ?: return
+        writeSecret(key, rawJson)
+    }
+
     suspend fun writeSecret(key: String, rawJson: String) = withContext(Dispatchers.IO) {
         val target = secretFile(key)
         target.parentFile?.mkdirs()

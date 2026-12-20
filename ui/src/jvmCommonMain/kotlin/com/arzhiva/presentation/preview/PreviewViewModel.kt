@@ -86,6 +86,7 @@ class PreviewViewModel(
     val infoTarget: StateFlow<DriveFile?> = _infoTarget.asStateFlow()
 
     private val contentCache = mutableMapOf<String, StateFlow<PreviewContent>>()
+    private val retryNonces = MutableStateFlow<Map<String, Int>>(emptyMap())
 
     init {
         viewModelScope.launch {
@@ -232,13 +233,14 @@ class PreviewViewModel(
         contentCache.getOrPut(file.id) {
             combine(
                 fileRepository.observeFile(file.id),
-                transferRepository.observeActiveForFile(file.id)
-            ) { latest, transfer ->
+                transferRepository.observeActiveForFile(file.id),
+                retryNonces.map { it[file.id] ?: 0 }.distinctUntilChanged()
+            ) { latest, transfer, nonce ->
                 val incoming = transfer?.takeIf { it.type.isIncoming }
-                (latest ?: file) to incoming
+                Triple(latest ?: file, incoming, nonce)
             }
                 .distinctUntilChanged()
-                .flatMapLatest { (latest, incoming) ->
+                .flatMapLatest { (latest, incoming, _) ->
                     if (incoming != null) {
                         flowOf(
                             PreviewContent.DownloadProgress(
@@ -256,6 +258,26 @@ class PreviewViewModel(
                     PreviewContent.Loading
                 )
         }
+
+    fun retry(file: DriveFile) {
+        viewModelScope.launch {
+            fileRepository.reconcileLocalCopies(listOf(file.id))
+            val latest = fileRepository.getFile(file.id) ?: file
+            if (contentResolver.pruneIfDeletedRemotely(latest)) {
+                transferRepository.cancelForFiles(listOf(latest.id))
+                fileRepository.pruneDeletedRemoteEntry(latest.id)
+                _messages.tryEmit(UiText.Plain("${latest.name} was deleted from Telegram and removed"))
+                val remaining = _uiState.value.files.filterNot { it.id == latest.id }
+                if (remaining.isEmpty()) {
+                    _uiState.update { it.copy(closed = true) }
+                } else {
+                    _uiState.update { it.copy(files = remaining) }
+                }
+            } else {
+                retryNonces.update { map -> map + (file.id to ((map[file.id] ?: 0) + 1)) }
+            }
+        }
+    }
 
     suspend fun externalStreamUrl(file: DriveFile): String? {
         val source = mediaSourceFactory.sourceFor(file) ?: return null

@@ -157,11 +157,35 @@ interface TransferDao {
     @Query("DELETE FROM transfers WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<String>)
 
+    @Query(
+        """DELETE FROM transfers
+           WHERE fileId IN (:fileIds)
+             AND type IN ('DOWNLOAD', 'RESTORE')
+             AND state IN ('QUEUED', 'PAUSED', 'FAILED', 'CANCELLED')"""
+    )
+    suspend fun deleteStaleDownloadsForFiles(fileIds: List<String>): Int
+
+    @Query(
+        """DELETE FROM transfers
+           WHERE fileId IN (:fileIds)
+             AND type IN ('UPLOAD', 'BACKUP')
+             AND state IN ('FAILED', 'CANCELLED')"""
+    )
+    suspend fun deleteFailedOrCancelledUploadsForFiles(fileIds: List<String>): Int
+
     @Query("DELETE FROM transfers WHERE state IN ('COMPLETED', 'CANCELLED')")
     suspend fun clearFinished()
 
     @Query("DELETE FROM transfers WHERE state IN ('CANCELLED', 'FAILED')")
     suspend fun deleteCancelledAndFailed(): Int
+
+    @Query(
+        "DELETE FROM transfers WHERE type IN ('UPLOAD', 'BACKUP') " +
+            "AND state IN ('QUEUED', 'PAUSED', 'FAILED') " +
+            "AND (localPath IS NULL OR localPath = '') " +
+            "AND (fileId IS NULL OR fileId NOT IN (SELECT id FROM files))"
+    )
+    suspend fun deleteOrphanedUploads(): Int
 
     @Query(
         """UPDATE transfers SET state = 'PAUSED', updatedAt = :now

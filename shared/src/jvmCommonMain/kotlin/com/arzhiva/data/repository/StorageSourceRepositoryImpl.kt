@@ -17,12 +17,17 @@ import com.arzhiva.domain.insights.StorageInsightsAnalyzer
 import com.arzhiva.domain.model.FileCategory
 import com.arzhiva.domain.repository.StorageSourceRepository
 import com.arzhiva.domain.storage.DeviceFileCategory
+import com.arzhiva.domain.storage.DeviceTrashItem
+import com.arzhiva.domain.storage.DeviceTrashOperationResult
 import com.arzhiva.domain.storage.FileLocationBadge
+import com.arzhiva.domain.storage.GoogleDriveCredentialsConfig
 import com.arzhiva.domain.storage.StorageEntry
+import kotlinx.serialization.json.Json
 import com.arzhiva.domain.storage.StorageProviderRegistry
 import com.arzhiva.domain.storage.StorageProviderType
 import com.arzhiva.domain.storage.StorageSource
 import com.arzhiva.domain.storage.StreamingStorageProvider
+import com.arzhiva.providers.local.LocalStorageProvider
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -82,15 +87,89 @@ class StorageSourceRepositoryImpl(
         return entity.toDomain()!!
     }
 
+    override suspend fun ensureDownloadsSource(): StorageSource {
+        val folderPath = defaultDownloadsRootPath()
+        File(folderPath).mkdirs()
+        val existing = sourceDao.byId(LOCAL_DOWNLOADS_SOURCE_ID)?.toDomain()
+        if (existing != null) {
+            if (existing.rootPath != folderPath || !existing.isEnabled) {
+                val updated = existing.copy(rootPath = folderPath, isEnabled = true)
+                sourceDao.upsert(
+                    StorageSourceEntity(
+                        id = updated.id,
+                        type = updated.type.name,
+                        displayName = updated.displayName,
+                        rootPath = updated.rootPath,
+                        endpoint = updated.endpoint,
+                        credentialsKey = updated.credentialsKey,
+                        legacyChatId = updated.legacyChatId,
+                        isEnabled = true,
+                        isDefault = updated.isDefault,
+                        lastIndexedAt = updated.lastIndexedAt,
+                        createdAt = updated.createdAt
+                    )
+                )
+                return updated
+            }
+            return existing
+        }
+        val now = System.currentTimeMillis()
+        val entity = StorageSourceEntity(
+            id = LOCAL_DOWNLOADS_SOURCE_ID,
+            type = StorageProviderType.LOCAL.name,
+            displayName = "Downloads",
+            rootPath = folderPath,
+            endpoint = null,
+            credentialsKey = null,
+            legacyChatId = null,
+            isEnabled = true,
+            isDefault = false,
+            lastIndexedAt = 0L,
+            createdAt = now
+        )
+        sourceDao.upsert(entity)
+        return entity.toDomain()!!
+    }
+
     override suspend fun addOrUpdateSource(
         source: StorageSource,
         rawSecretJson: String?
     ): AppResult<StorageSource> {
-        val id = source.id.ifBlank { "${source.type.id}:${UUID.randomUUID().toString().take(8)}" }
+        // Deduplicate Google Drive sources by accountEmail so reconnecting the same account
+        // updates tokens/scope in place instead of creating duplicate tabs and cards.
+        var matchedExisting: StorageSourceEntity? = null
+        if (source.type == StorageProviderType.GOOGLE_DRIVE && !rawSecretJson.isNullOrBlank()) {
+            val incomingEmail = parseGoogleDriveEmail(rawSecretJson)
+            if (!incomingEmail.isNullOrBlank()) {
+                val gdriveRows = sourceDao.all().filter {
+                    StorageProviderType.fromIdOrName(it.type) == StorageProviderType.GOOGLE_DRIVE
+                }
+                val matching = gdriveRows.filter { row ->
+                    val domainRow = row.toDomain() ?: return@filter false
+                    val existingSecret = credentialStore.getDecryptedSecret(domainRow)
+                    val existingEmail = existingSecret?.let(::parseGoogleDriveEmail)
+                    existingEmail.equals(incomingEmail, ignoreCase = true) ||
+                        row.displayName.contains(incomingEmail, ignoreCase = true)
+                }
+                matchedExisting = matching.firstOrNull { it.id == source.id } ?: matching.firstOrNull()
+                // Clean up any extra stale duplicates for this same Google account.
+                matching.filter { it.id != matchedExisting?.id }.forEach { dup ->
+                    dup.credentialsKey?.let { key ->
+                        if (key != matchedExisting?.credentialsKey) credentialStore.deleteSecret(key)
+                    }
+                    contentLocationDao.deleteLocationsForSource(dup.id)
+                    ftsDao.deleteBySourceId(dup.id)
+                    sourceDao.delete(dup.id)
+                }
+            }
+        }
+
+        val id = matchedExisting?.id
+            ?: source.id.ifBlank { "${source.type.id}:${UUID.randomUUID().toString().take(8)}" }
         val credKey = if (!rawSecretJson.isNullOrBlank()) {
-            source.credentialsKey ?: "src_${id.replace(":", "_")}"
+            matchedExisting?.credentialsKey ?: source.credentialsKey ?: "src_${id.replace(":", "_")}"
         } else {
-            source.credentialsKey
+            matchedExisting?.credentialsKey ?: source.credentialsKey
         }
         if (!rawSecretJson.isNullOrBlank() && credKey != null) {
             credentialStore.writeSecret(credKey, rawSecretJson)
@@ -104,9 +183,10 @@ class StorageSourceRepositoryImpl(
             credentialsKey = credKey,
             legacyChatId = source.legacyChatId,
             isEnabled = source.isEnabled,
-            isDefault = source.isDefault,
-            lastIndexedAt = source.lastIndexedAt,
-            createdAt = if (source.createdAt > 0L) source.createdAt else System.currentTimeMillis()
+            isDefault = matchedExisting?.isDefault ?: source.isDefault,
+            lastIndexedAt = matchedExisting?.lastIndexedAt ?: source.lastIndexedAt,
+            createdAt = matchedExisting?.createdAt
+                ?: if (source.createdAt > 0L) source.createdAt else System.currentTimeMillis()
         )
         sourceDao.upsert(entity)
         if (entity.isDefault) {
@@ -114,6 +194,15 @@ class StorageSourceRepositoryImpl(
         }
         return AppResult.Success(entity.toDomain()!!)
     }
+
+    private fun parseGoogleDriveEmail(rawSecretJson: String): String? =
+        runCatching {
+            dedupJson.decodeFromString(GoogleDriveCredentialsConfig.serializer(), rawSecretJson)
+                .accountEmail
+                .trim()
+                .lowercase()
+                .takeIf { it.isNotBlank() }
+        }.getOrNull()
 
     override suspend fun getDecryptedSecret(source: StorageSource): String? =
         credentialStore.getDecryptedSecret(source)
@@ -132,8 +221,8 @@ class StorageSourceRepositoryImpl(
     }
 
     override suspend fun removeSource(id: String): AppResult<Unit> {
-        if (id == LOCAL_DEVICE_SOURCE_ID) {
-            return AppResult.Failure(AppError.UnsupportedOperation("Default device source cannot be removed"))
+        if (id == LOCAL_DEVICE_SOURCE_ID || id == LOCAL_DOWNLOADS_SOURCE_ID) {
+            return AppResult.Failure(AppError.UnsupportedOperation("Built-in local drives cannot be removed"))
         }
         val existing = sourceDao.byId(id) ?: return AppResult.Failure(AppError.NotFound)
         existing.credentialsKey?.let { key ->
@@ -271,6 +360,45 @@ class StorageSourceRepositoryImpl(
         return provider.createFolder(source, parentPath, name)
     }
 
+    override suspend fun uploadLocalFile(
+        sourceId: String,
+        parentPath: String,
+        localFilePath: String,
+        fileName: String,
+        mimeType: String?
+    ): AppResult<StorageEntry> = withContext(Dispatchers.IO) {
+        val source = getSource(sourceId) ?: return@withContext AppResult.Failure(AppError.NotFound)
+        val provider = providerRegistry.providerOf(source.type) as? StreamingStorageProvider
+            ?: return@withContext AppResult.Failure(
+                AppError.UnsupportedOperation("Provider ${source.type.displayName} does not support uploads")
+            )
+        val file = File(localFilePath)
+        if (!file.isFile) {
+            return@withContext AppResult.Failure(AppError.NotFound)
+        }
+        val cleanName = fileName.trim().ifBlank { file.name }
+        val resolvedMime = mimeType?.takeIf { it.isNotBlank() } ?: MimeTypes.fromFileName(cleanName)
+        val result = runCatching {
+            file.inputStream().buffered().use { input ->
+                provider.writeStream(
+                    source = source,
+                    parentPath = parentPath,
+                    name = cleanName,
+                    mimeType = resolvedMime,
+                    sizeBytes = file.length(),
+                    input = input,
+                    onProgress = {}
+                )
+            }
+        }.getOrElse { err ->
+            AppResult.Failure(AppError.TransferFailed(err.message ?: "Upload failed"))
+        }
+        if (result is AppResult.Success) {
+            runCatching { indexEntryLocation(result.value, result.value.contentHashSha256) }
+        }
+        result
+    }
+
     override suspend fun renameEntry(
         sourceId: String,
         path: String,
@@ -305,6 +433,23 @@ class StorageSourceRepositoryImpl(
         val provider = providerRegistry.providerOf(source.type)
             ?: return AppResult.Failure(AppError.UnsupportedOperation("Provider ${source.type.displayName} is not available"))
         return provider.moveEntry(source, sourcePath, targetParentPath)
+    }
+
+    override suspend fun copyEntry(
+        sourceId: String,
+        sourcePath: String,
+        targetParentPath: String
+    ): AppResult<StorageEntry> {
+        val source = getSource(sourceId) ?: return AppResult.Failure(AppError.NotFound)
+        val provider = providerRegistry.providerOf(source.type)
+            ?: return AppResult.Failure(AppError.UnsupportedOperation("Provider ${source.type.displayName} is not available"))
+        return provider.copyEntry(source, sourcePath, targetParentPath)
+    }
+
+    override suspend fun freeAndTotalBytes(sourceId: String, path: String?): Pair<Long, Long>? {
+        val source = getSource(sourceId) ?: return null
+        val provider = providerRegistry.providerOf(source.type) ?: return null
+        return provider.freeAndTotalBytes(source, path)
     }
 
     override suspend fun indexEntryLocation(entry: StorageEntry, sha256: String?) {
@@ -495,17 +640,28 @@ class StorageSourceRepositoryImpl(
 
     private fun remotePreviewFileFor(entry: StorageEntry): File {
         val root = File(storagePaths.cacheDir, REMOTE_PREVIEW_DIR)
+        val identity = "${entry.sourceId}|${entry.remoteObjectId.orEmpty()}|${entry.path}|${entry.sizeBytes}|${entry.modifiedAt}"
         val digest = MessageDigest.getInstance("SHA-256")
-            .digest("${entry.sourceId}|${entry.path}|${entry.sizeBytes}|${entry.modifiedAt}".toByteArray())
+            .digest(identity.toByteArray())
             .joinToString("") { "%02x".format(it) }
             .take(24)
-        val safeName = entry.name
+        val cleaned = entry.name
             .substringAfterLast('/')
             .substringAfterLast('\\')
             .replace(Regex("[\\r\\n\\u0000/:*?\"<>|]"), "_")
             .trim()
             .ifBlank { digest }
-            .take(120)
+        val safeName = if (cleaned.length <= 120) {
+            cleaned
+        } else {
+            val dot = cleaned.lastIndexOf('.')
+            if (dot > 0 && cleaned.length - dot <= 12) {
+                val ext = cleaned.substring(dot)
+                cleaned.substring(0, (120 - ext.length).coerceAtLeast(1)) + ext
+            } else {
+                cleaned.take(120)
+            }
+        }
         return File(File(root, digest), safeName)
     }
 
@@ -556,6 +712,27 @@ class StorageSourceRepositoryImpl(
         )
     }
 
+    private fun localProviderOrNull(): LocalStorageProvider? =
+        providerRegistry.providerOf(StorageProviderType.LOCAL) as? LocalStorageProvider
+
+    override fun supportsDeviceTrash(): Boolean =
+        localProviderOrNull()?.supportsDeviceTrash == true
+
+    override suspend fun isMediaStoreTrashCandidate(path: String): Boolean =
+        localProviderOrNull()?.isMediaStoreTrashCandidate(path) == true
+
+    override suspend fun moveToDeviceTrash(paths: List<String>): DeviceTrashOperationResult =
+        localProviderOrNull()?.moveToDeviceTrash(paths) ?: DeviceTrashOperationResult.Unsupported
+
+    override suspend fun listDeviceTrash(): List<DeviceTrashItem> =
+        localProviderOrNull()?.listDeviceTrash().orEmpty()
+
+    override suspend fun restoreDeviceTrash(items: List<DeviceTrashItem>): DeviceTrashOperationResult =
+        localProviderOrNull()?.restoreFromDeviceTrash(items) ?: DeviceTrashOperationResult.Unsupported
+
+    override suspend fun deleteDeviceTrashForever(items: List<DeviceTrashItem>): DeviceTrashOperationResult =
+        localProviderOrNull()?.deleteFromDeviceTrashForever(items) ?: DeviceTrashOperationResult.Unsupported
+
     private fun StorageSourceEntity.toDomain(): StorageSource? {
         val parsedType = StorageProviderType.fromIdOrName(type) ?: return null
         return StorageSource(
@@ -584,8 +761,30 @@ class StorageSourceRepositoryImpl(
         }
     }
 
+    private fun defaultDownloadsRootPath(): String {
+        val ext = storagePaths.externalStorageRoot?.takeIf { it.isDirectory }
+        if (ext != null) {
+            val downloadsPlural = File(ext, "Downloads")
+            val downloadSingular = File(ext, "Download")
+            return when {
+                // Desktop (Linux/Windows/macOS) uses plural "Downloads"; Android uses singular "Download".
+                downloadsPlural.isDirectory -> File(downloadsPlural, "Arzhiva/Downloads").absolutePath
+                downloadSingular.isDirectory -> File(downloadSingular, "Arzhiva/Downloads").absolutePath
+                else -> File(downloadSingular, "Arzhiva/Downloads").absolutePath
+            }
+        }
+        val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() }?.let(::File)
+        return if (home != null && home.isDirectory) {
+            File(home, "Downloads/Arzhiva/Downloads").absolutePath
+        } else {
+            File(storagePaths.filesDir, "Downloads").absolutePath
+        }
+    }
+
     companion object {
-        const val LOCAL_DEVICE_SOURCE_ID = "local:device"
+        private val dedupJson = Json { ignoreUnknownKeys = true }
+        const val LOCAL_DEVICE_SOURCE_ID = StorageSourceRepository.LOCAL_DEVICE_SOURCE_ID
+        const val LOCAL_DOWNLOADS_SOURCE_ID = StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID
         private const val REMOTE_PREVIEW_DIR = "remote_preview"
         private const val MAX_REMOTE_PREVIEW_CACHE_BYTES = 250L * 1024L * 1024L
     }

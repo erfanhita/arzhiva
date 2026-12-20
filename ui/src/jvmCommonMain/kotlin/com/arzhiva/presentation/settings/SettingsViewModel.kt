@@ -25,8 +25,10 @@ import com.arzhiva.domain.repository.KeyBackupRepository
 import com.arzhiva.domain.repository.LocalDataWiper
 import com.arzhiva.domain.repository.LockedRemoteFile
 import com.arzhiva.domain.repository.SettingsRepository
+import com.arzhiva.domain.repository.StorageSourceRepository
 import com.arzhiva.domain.repository.SyncRepository
 import com.arzhiva.domain.repository.TelegramAuthRepository
+import com.arzhiva.domain.storage.StorageProviderType
 import com.arzhiva.presentation.common.UiText
 import com.arzhiva.presentation.common.toUiText
 import com.arzhiva.presentation.files.ShareRequest
@@ -79,7 +81,8 @@ class SettingsViewModel(
     private val updateChecker: UpdateChecker,
     private val debugLogRecorder: DebugLogRecorder,
     private val spaceCleanupScheduler: SpaceCleanupScheduler,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    private val storageSourceRepository: StorageSourceRepository
 ) : ViewModel() {
 
     private val user = MutableStateFlow<TelegramUser?>(null)
@@ -96,23 +99,46 @@ class SettingsViewModel(
     private val _keyBackupWorking = MutableStateFlow(false)
     val keyBackupWorking: StateFlow<Boolean> = _keyBackupWorking.asStateFlow()
 
+    private val remoteCloudCount = storageSourceRepository.observeSources()
+        .map { sources ->
+            sources.count {
+                it.isEnabled &&
+                    it.type != StorageProviderType.LOCAL &&
+                    it.type != StorageProviderType.TELEGRAM
+            }
+        }
+        .distinctUntilChanged()
+
     val uiState: StateFlow<SettingsUiState> = combine(
-        settingsRepository.preferences,
-        user,
-        telegramAuthRepository.connectionState,
+        combine(
+            settingsRepository.preferences,
+            user,
+            telegramAuthRepository.connectionState,
+            remoteCloudCount
+        ) { prefs, currentUser, connection, extraClouds ->
+            Quad(prefs, currentUser, connection, extraClouds)
+        },
         cacheRepository.observeStats(),
         syncRepository.syncing
-    ) { prefs, currentUser, connection, cacheStats, syncing ->
+    ) { (prefs, currentUser, connection, extraClouds), cacheStats, syncing ->
         SettingsUiState(
             preferences = prefs,
             user = currentUser,
             connection = connection,
+            connectedCloudCount = extraClouds + (if (prefs.onboardingComplete) 1 else 0),
             cacheStats = cacheStats,
             envCredentialsAvailable = telegramAuthRepository.hasEnvCredentials(),
             syncing = syncing,
             loading = false
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
+
+    private data class Quad(
+        val prefs: UserPreferences,
+        val user: TelegramUser?,
+        val connection: com.arzhiva.core.telegram.TelegramConnectionState,
+        val extraClouds: Int
+    )
 
     init {
         viewModelScope.launch {

@@ -22,6 +22,7 @@ import java.awt.GraphicsEnvironment
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.key.Keyer
+import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.Options
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
@@ -224,6 +225,7 @@ fun main(args: Array<String>) {
             setSingletonImageLoaderFactory { context ->
                 ImageLoader.Builder(context)
                     .components {
+                        add(KtorNetworkFetcherFactory())
                         add(SvgDecoder.Factory())
                         add(ThumbnailFetcherFactory(getKoin().get<ThumbnailStore>()))
                         add(Keyer<ThumbnailModel> { data, _: Options ->

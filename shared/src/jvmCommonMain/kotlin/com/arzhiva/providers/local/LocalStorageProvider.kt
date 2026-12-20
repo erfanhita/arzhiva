@@ -6,6 +6,8 @@ import com.arzhiva.core.files.Hashing
 import com.arzhiva.core.files.MimeTypes
 import com.arzhiva.domain.model.FileCategory
 import com.arzhiva.domain.storage.DeviceFileCategory
+import com.arzhiva.domain.storage.DeviceTrashItem
+import com.arzhiva.domain.storage.DeviceTrashOperationResult
 import com.arzhiva.domain.storage.StorageCapabilities
 import com.arzhiva.domain.storage.StorageContainer
 import com.arzhiva.domain.storage.StorageDownloadRequest
@@ -150,6 +152,21 @@ class LocalStorageProvider(
         AppResult.Success(bridge.move(sourcePath, targetParentPath).toStorageEntry(source.id))
     }.getOrElse { AppResult.Failure(AppError.Unknown(it.message)) }
 
+    override suspend fun copyEntry(
+        source: StorageSource,
+        sourcePath: String,
+        targetParentPath: String
+    ): AppResult<StorageEntry> = runCatching {
+        AppResult.Success(bridge.copy(sourcePath, targetParentPath).toStorageEntry(source.id))
+    }.getOrElse { AppResult.Failure(AppError.Unknown(it.message)) }
+
+    override suspend fun freeAndTotalBytes(
+        source: StorageSource,
+        path: String?
+    ): Pair<Long, Long>? = runCatching {
+        bridge.freeAndTotalBytes(path ?: source.rootPath)
+    }.getOrNull()
+
     override suspend fun openReadStream(
         source: StorageSource,
         entry: StorageEntry,
@@ -197,6 +214,23 @@ class LocalStorageProvider(
 
     override suspend fun delete(containerId: String, objectId: String): AppResult<Unit> =
         if (bridge.delete(objectId)) AppResult.Success(Unit) else AppResult.Failure(AppError.NotFound)
+
+    val supportsDeviceTrash: Boolean get() = bridge.supportsDeviceTrash
+
+    suspend fun isMediaStoreTrashCandidate(path: String): Boolean =
+        bridge.isMediaStoreTrashCandidate(path)
+
+    suspend fun moveToDeviceTrash(paths: List<String>): DeviceTrashOperationResult =
+        bridge.moveToDeviceTrash(paths)
+
+    suspend fun listDeviceTrash(): List<DeviceTrashItem> =
+        bridge.listDeviceTrash()
+
+    suspend fun restoreFromDeviceTrash(items: List<DeviceTrashItem>): DeviceTrashOperationResult =
+        bridge.restoreFromDeviceTrash(items)
+
+    suspend fun deleteFromDeviceTrashForever(items: List<DeviceTrashItem>): DeviceTrashOperationResult =
+        bridge.deleteFromDeviceTrashForever(items)
 
     override suspend fun move(
         containerId: String,

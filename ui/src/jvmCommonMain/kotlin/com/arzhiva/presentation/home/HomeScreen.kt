@@ -12,11 +12,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -26,7 +31,10 @@ import com.arzhiva.presentation.designsystem.icons.ArzhivaIcons as Icons
 import com.arzhiva.presentation.designsystem.icons.filled.Add
 import com.arzhiva.presentation.designsystem.icons.filled.CleaningServices
 import com.arzhiva.presentation.designsystem.icons.filled.CloudQueue
+import com.arzhiva.presentation.designsystem.icons.filled.Download
+import com.arzhiva.presentation.designsystem.icons.filled.Favorite
 import com.arzhiva.presentation.designsystem.icons.filled.FolderOpen
+import com.arzhiva.presentation.designsystem.icons.filled.Star
 import com.arzhiva.presentation.designsystem.icons.outlined.Devices
 import com.arzhiva.presentation.designsystem.icons.outlined.Lock
 import com.arzhiva.presentation.designsystem.icons.outlined.Search
@@ -60,6 +68,7 @@ import com.arzhiva.core.telegram.ConnectionHealth
 import com.arzhiva.core.telegram.TelegramConnectionState
 import com.arzhiva.domain.model.BackupHold
 import com.arzhiva.domain.model.FileCategory
+import com.arzhiva.domain.repository.StorageSourceRepository
 import com.arzhiva.domain.storage.StorageProviderType
 import com.arzhiva.domain.storage.StorageSource
 import com.arzhiva.presentation.channels.AddSourceDialog
@@ -67,6 +76,8 @@ import com.arzhiva.presentation.collection.CollectionType
 import com.arzhiva.presentation.common.CollectSnackbarMessages
 import com.arzhiva.presentation.common.Formatters
 import com.arzhiva.presentation.common.add
+import com.arzhiva.presentation.common.localizedDisplayName
+import com.arzhiva.presentation.common.localizedLabel
 import com.arzhiva.presentation.common.resolve
 import com.arzhiva.presentation.components.dialog.BlockingProgressDialog
 import com.arzhiva.presentation.components.menu.BottomBarSnackbarHost
@@ -83,6 +94,8 @@ import com.arzhiva.presentation.designsystem.ArzhivaBrandMark
 import com.arzhiva.presentation.designsystem.ArzhivaGlassIconButton
 import com.arzhiva.presentation.designsystem.ArzhivaGlassSurface
 import com.arzhiva.presentation.designsystem.ArzhivaGlassVariant
+import com.arzhiva.presentation.designsystem.ArzhivaIconTile
+import com.arzhiva.presentation.designsystem.desktopHorizontalLazyWheel
 import com.arzhiva.presentation.designsystem.ArzhivaInlineBanner
 import com.arzhiva.presentation.designsystem.ArzhivaPrimaryButton
 import com.arzhiva.presentation.designsystem.ArzhivaSectionHeader
@@ -98,28 +111,56 @@ import com.arzhiva.presentation.platform.picker.FileDropArea
 import com.arzhiva.presentation.platform.system.LocalDeleteConsentLauncher
 import com.arzhiva.presentation.platform.system.LocalPermissionRequester
 import com.arzhiva.presentation.platform.system.LocalPlatformCapabilities
+import com.arzhiva.presentation.platform.system.LocalStoreSupportActions
+import com.arzhiva.presentation.support.SupportArzhivaDialog
 import com.arzhiva.presentation.preview.PreviewSequence
 import com.arzhiva.resources.Res
 import com.arzhiva.resources.app_name
+import com.arzhiva.resources.common_add_cloud
+import com.arzhiva.resources.common_cancel_cleanup
 import com.arzhiva.resources.common_create
+import com.arzhiva.resources.common_files_count_one
+import com.arzhiva.resources.common_files_count_other
+import com.arzhiva.resources.common_free_space_short
+import com.arzhiva.resources.common_manage
 import com.arzhiva.resources.files_new_folder
+import com.arzhiva.resources.home_add_cloud_subtitle
 import com.arzhiva.resources.home_backup_paused
 import com.arzhiva.resources.home_backup_waiting_charger
 import com.arzhiva.resources.home_backup_waiting_wifi
 import com.arzhiva.resources.home_cancel_backup_action
 import com.arzhiva.resources.home_cancel_backup_title
+import com.arzhiva.resources.home_clouds_cd
+import com.arzhiva.resources.home_free_confirm_title
+import com.arzhiva.resources.home_free_ready_subtitle
+import com.arzhiva.resources.home_free_ready_title
 import com.arzhiva.resources.home_lock_app
+import com.arzhiva.resources.home_my_clouds_title
 import com.arzhiva.resources.home_open_drives
 import com.arzhiva.resources.home_queued_uploads_discarded_files
+import com.arzhiva.resources.home_same_wifi
 import com.arzhiva.resources.home_saving_changes
 import com.arzhiva.resources.home_saving_changes_left
 import com.arzhiva.resources.home_saving_folder_changes
+import com.arzhiva.resources.home_search_files_clouds
 import com.arzhiva.resources.home_status_connected
 import com.arzhiva.resources.home_status_connecting
 import com.arzhiva.resources.home_status_offline
 import com.arzhiva.resources.home_status_syncing
 import com.arzhiva.resources.home_status_unreachable
+import com.arzhiva.resources.home_subtitle_device_cloud_one
+import com.arzhiva.resources.home_subtitle_device_cloud_other
+import com.arzhiva.resources.home_subtitle_local_one
+import com.arzhiva.resources.home_subtitle_local_other
+import com.arzhiva.resources.home_subtitle_ready
+import com.arzhiva.resources.home_subtitle_syncing_drive
+import com.arzhiva.resources.home_support_cd
+import com.arzhiva.resources.home_supporter_pill
 import com.arzhiva.resources.home_sync_now
+import com.arzhiva.resources.nav_send_nearby
+import com.arzhiva.resources.nav_settings
+import com.arzhiva.resources.nav_sync_phone_pc
+import com.arzhiva.resources.source_this_device
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.pluralStringResource
@@ -152,6 +193,7 @@ fun HomeScreen(
     onOpenDeviceCategory: (DeviceFileCategory) -> Unit = { onOpenSource("local:device") },
     onOpenNearby: () -> Unit = {},
     onConnectTelegram: () -> Unit = {},
+    onOpenDownloader: () -> Unit = {},
     viewModel: HomeViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -164,8 +206,12 @@ fun HomeScreen(
 
     var showCreateFolder by remember { mutableStateOf(false) }
     var showAddCloud by remember { mutableStateOf(false) }
+    var addCloudInitialType by remember { mutableStateOf<StorageProviderType?>(null) }
+    var showSupportDialog by remember { mutableStateOf(false) }
     var confirmCancelBackup by remember { mutableStateOf<String?>(null) }
     var confirmFreeSpace by remember { mutableStateOf(false) }
+    val storeSupportActions = LocalStoreSupportActions.current
+    val isPersian = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val permissionRequester = LocalPermissionRequester.current
@@ -203,9 +249,9 @@ fun HomeScreen(
 
     if (confirmFreeSpace) {
         ConfirmDialog(
-            title = "Free ${Formatters.bytes(reclaimableBytes)} on this device?",
-            message = "Files verified in your Telegram drive will be removed from device storage only. Cloud copies remain safe.",
-            confirmLabel = "Free Space",
+            title = stringResource(Res.string.home_free_confirm_title, Formatters.bytes(reclaimableBytes)),
+            message = stringResource(Res.string.home_free_ready_subtitle),
+            confirmLabel = stringResource(Res.string.common_free_space_short),
             destructive = true,
             onConfirm = {
                 confirmFreeSpace = false
@@ -219,12 +265,12 @@ fun HomeScreen(
     working?.let {
         BlockingProgressDialog(
             message = it.resolve(),
-            cancelLabel = "Cancel & Clean Up",
+            cancelLabel = stringResource(Res.string.common_cancel_cleanup),
             onCancel = viewModel::cancelActiveImportAndCleanup
         )
     }
 
-    if (lockedFiles > 0) {
+    if (state.isTelegramConfigured && lockedFiles > 0) {
         EncryptedFilesDialog(
             count = lockedFiles,
             onOpenSettings = {
@@ -251,16 +297,33 @@ fun HomeScreen(
 
     if (showAddCloud) {
         AddSourceDialog(
+            initialType = addCloudInitialType,
             onConnectTelegram = {
                 showAddCloud = false
+                addCloudInitialType = null
                 onConnectTelegram()
             },
             onTestConnection = viewModel::testSourceConnection,
             onSave = { source, secret ->
                 showAddCloud = false
+                addCloudInitialType = null
                 viewModel.addOrUpdateSource(source, secret)
+                viewModel.refreshCloudQuotas()
             },
-            onDismiss = { showAddCloud = false }
+            onDismiss = {
+                showAddCloud = false
+                addCloudInitialType = null
+            }
+        )
+    }
+
+    if (showSupportDialog) {
+        SupportArzhivaDialog(
+            storeSupportActions = storeSupportActions,
+            isPersian = isPersian,
+            hasSupported = state.hasSupportedDevelopment,
+            onSupporterUnlocked = viewModel::markSupportedDevelopment,
+            onDismiss = { showSupportDialog = false }
         )
     }
 
@@ -300,13 +363,30 @@ fun HomeScreen(
 
     val subtitle = when {
         !state.isTelegramConfigured -> {
-            val count = state.sources.size.coerceAtLeast(1)
-            "Local Workspace · $count ${if (count == 1) "source" else "sources"}"
+            val cloudCount = state.connectedClouds.size
+            if (cloudCount > 0) {
+                stringResource(
+                    if (cloudCount == 1) Res.string.home_subtitle_device_cloud_one
+                    else Res.string.home_subtitle_device_cloud_other,
+                    cloudCount
+                )
+            } else {
+                val localCount = state.sources.size.coerceAtLeast(1)
+                stringResource(
+                    if (localCount == 1) Res.string.home_subtitle_local_one
+                    else Res.string.home_subtitle_local_other,
+                    localCount
+                )
+            }
         }
         status != null -> stringResource(status.labelRes)
-        state.rebuilding -> "Syncing your drive…"
-        state.totalFiles == 0 -> "Ready"
-        else -> "${state.totalFiles} ${if (state.totalFiles == 1) "file" else "files"}"
+        state.rebuilding -> stringResource(Res.string.home_subtitle_syncing_drive)
+        state.totalFiles == 0 -> stringResource(Res.string.home_subtitle_ready)
+        else -> stringResource(
+            if (state.totalFiles == 1) Res.string.common_files_count_one
+            else Res.string.common_files_count_other,
+            state.totalFiles
+        )
     }
 
     Scaffold(
@@ -352,15 +432,54 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    if (state.hasSupportedDevelopment) {
+                        val badgeInteraction = remember { MutableInteractionSource() }
+                        val supporterPillLabel = stringResource(Res.string.home_supporter_pill)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .arzhivaPressScale(badgeInteraction)
+                                .clip(CircleShape)
+                                .background(palette.vaultAmber.copy(alpha = 0.16f))
+                                .border(1.dp, palette.vaultAmber.copy(alpha = 0.6f), CircleShape)
+                                .clickable(
+                                    interactionSource = badgeInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = { showSupportDialog = true }
+                                )
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                .semantics { this.contentDescription = supporterPillLabel }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Star,
+                                contentDescription = null,
+                                tint = palette.vaultAmber,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = supporterPillLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.inkPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    } else {
+                        ArzhivaGlassIconButton(
+                            icon = Icons.Filled.Favorite,
+                            contentDescription = stringResource(Res.string.home_support_cd),
+                            tone = ArzhivaTone.AMBER,
+                            onClick = { showSupportDialog = true }
+                        )
+                    }
                     ArzhivaGlassIconButton(
-                        icon = Icons.Outlined.Search,
-                        contentDescription = "Search vault",
-                        onClick = onOpenSearch
-                    )
-                    ArzhivaGlassIconButton(
-                        icon = Icons.Outlined.Devices,
-                        contentDescription = "Sync Phone / PC",
-                        onClick = onOpenPairDevices
+                        icon = Icons.Filled.CloudQueue,
+                        contentDescription = stringResource(Res.string.home_clouds_cd),
+                        tone = ArzhivaTone.COBALT,
+                        onClick = onOpenChannels
                     )
                     if (state.appLockEnabled) {
                         ArzhivaGlassIconButton(
@@ -375,7 +494,12 @@ fun HomeScreen(
         }
     ) { innerPadding ->
         FileDropArea(
-            onDropped = viewModel::requestUploadReview,
+            onDropped = { refs ->
+                when {
+                    state.isTelegramConfigured -> viewModel.requestUploadReview(refs)
+                    else -> onOpenChannels()
+                }
+            },
             modifier = Modifier.fillMaxSize()
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -389,7 +513,7 @@ fun HomeScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    if (state.missingPermissions.isNotEmpty()) {
+                    if (state.isTelegramConfigured && state.autoBackupEnabled && state.missingPermissions.isNotEmpty()) {
                         item(key = "permissions") {
                             PermissionWarningCard(
                                 missing = state.missingPermissions,
@@ -402,25 +526,27 @@ fun HomeScreen(
                         }
                     }
 
-                    state.backupHold?.let { hold ->
-                        item(key = "backup-hold") {
-                            ArzhivaInlineBanner(
-                                title = stringResource(Res.string.home_backup_paused),
-                                subtitle = stringResource(
-                                    when (hold) {
-                                        BackupHold.WIFI -> Res.string.home_backup_waiting_wifi
-                                        BackupHold.CHARGER -> Res.string.home_backup_waiting_charger
-                                    }
-                                ),
-                                icon = Icons.Rounded.Schedule,
-                                tone = ArzhivaTone.AMBER,
-                                actionLabel = "Settings",
-                                onAction = onOpenBackupSettings
-                            )
+                    if (state.isTelegramConfigured && state.autoBackupEnabled) {
+                        state.backupHold?.let { hold ->
+                            item(key = "backup-hold") {
+                                ArzhivaInlineBanner(
+                                    title = stringResource(Res.string.home_backup_paused),
+                                    subtitle = stringResource(
+                                        when (hold) {
+                                            BackupHold.WIFI -> Res.string.home_backup_waiting_wifi
+                                            BackupHold.CHARGER -> Res.string.home_backup_waiting_charger
+                                        }
+                                    ),
+                                    icon = Icons.Rounded.Schedule,
+                                    tone = ArzhivaTone.AMBER,
+                                    actionLabel = stringResource(Res.string.nav_settings),
+                                    onAction = onOpenBackupSettings
+                                )
+                            }
                         }
                     }
 
-                    if (pendingSync.visible) {
+                    if (state.isTelegramConfigured && pendingSync.visible) {
                         item(key = "pending-sync") {
                             val titleText = if (pendingSync.files > 0) {
                                 pluralStringResource(
@@ -439,7 +565,10 @@ fun HomeScreen(
                                 icon = Icons.Outlined.Sync,
                                 tone = ArzhivaTone.COBALT,
                                 actionLabel = stringResource(Res.string.home_sync_now),
-                                onAction = viewModel::syncNow
+                                onAction = {
+                                    if (!state.isTelegramConfigured) onConnectTelegram()
+                                    else viewModel.syncNow()
+                                }
                             )
                         }
                     }
@@ -449,19 +578,22 @@ fun HomeScreen(
                             isWide = isWide,
                             onUploadFiles = onOpenMyDeviceFiles,
                             onUploadFolder = onOpenMyDevicePhotos,
-                            onNewNote = onNewNote,
+                            onNewNote = {
+                                if (!state.isTelegramConfigured) onConnectTelegram()
+                                else onNewNote()
+                            },
                             onOpenMyData = onOpenMyData
                         )
                     }
 
-                    if (reclaimableBytes > 0L) {
+                    if (state.isTelegramConfigured && reclaimableBytes > 0L) {
                         item(key = "free-device-space") {
                             ArzhivaInlineBanner(
-                                title = "${Formatters.bytes(reclaimableBytes)} ready to free from device",
-                                subtitle = "Already backed up & verified in cloud — remove local copies safely.",
+                                title = stringResource(Res.string.home_free_ready_title, Formatters.bytes(reclaimableBytes)),
+                                subtitle = stringResource(Res.string.home_free_ready_subtitle),
                                 icon = Icons.Filled.CleaningServices,
                                 tone = ArzhivaTone.TEAL,
-                                actionLabel = "Free Space",
+                                actionLabel = stringResource(Res.string.common_free_space_short),
                                 onAction = { confirmFreeSpace = true }
                             )
                         }
@@ -470,7 +602,18 @@ fun HomeScreen(
                     item(key = "sources-hub") {
                         HomeSourcesHubCard(
                             sources = state.sources,
-                            onOpenSource = onOpenSource,
+                            isTelegramConfigured = state.isTelegramConfigured,
+                            onConnectTelegram = onConnectTelegram,
+                            onOpenSource = { sourceId ->
+                                val src = state.sources.firstOrNull { it.id == sourceId }
+                                if (!state.isTelegramConfigured &&
+                                    (src?.type == StorageProviderType.TELEGRAM || sourceId.startsWith("telegram"))
+                                ) {
+                                    onConnectTelegram()
+                                } else {
+                                    onOpenSource(sourceId)
+                                }
+                            },
                             onAddCloud = { showAddCloud = true },
                             onOpenSourcesManager = onOpenChannels,
                             onOpenNearby = onOpenNearby
@@ -491,17 +634,33 @@ fun HomeScreen(
                                     StorageAndHealthPanel(
                                         state = state,
                                         onSelectCategory = { category ->
-                                            onOpenFilterInMyData(filterForCategory(category))
+                                            if (!state.isTelegramConfigured) onConnectTelegram()
+                                            else onOpenFilterInMyData(filterForCategory(category))
                                         },
-                                        onUploadPending = viewModel::backUpPending
+                                        onUploadPending = {
+                                            if (!state.isTelegramConfigured) onConnectTelegram()
+                                            else viewModel.backUpPending()
+                                        },
+                                        onConnectTelegram = onConnectTelegram,
+                                        onOpenSource = onOpenSource,
+                                        onOpenChannels = onOpenChannels,
+                                        onQuickConnectProvider = { type ->
+                                            if (type == StorageProviderType.TELEGRAM) onConnectTelegram()
+                                            else {
+                                                addCloudInitialType = type
+                                                showAddCloud = true
+                                            }
+                                        }
                                     )
-                                    if (state.showRecentSection) {
+                                    if (state.showRecentSection && state.isTelegramConfigured) {
                                         RecentFilesPanel(
                                             recentFiles = state.recentFiles,
                                             loading = state.loading,
+                                            isTelegramConfigured = state.isTelegramConfigured,
                                             onOpenFile = onOpenFile,
                                             onOpenMyData = onOpenMyData,
-                                            onUploadNow = onOpenMyDeviceFiles
+                                            onUploadNow = onOpenMyDeviceFiles,
+                                            onConnectTelegram = onConnectTelegram
                                         )
                                     }
                                 }
@@ -515,26 +674,28 @@ fun HomeScreen(
                                         offlineBytes = state.offlineBytes,
                                         onOpenTransfers = onOpenTransfers
                                     )
-                                    BackupTelemetryCard(
-                                        state = state,
-                                        scanning = scanning,
-                                        supportsAutoBackup = capabilities.supportsAutoBackup,
-                                        onScanNow = viewModel::scanNow,
-                                        onConfigure = onOpenBackupSettings,
-                                        onPause = viewModel::pauseBackup,
-                                        onResume = viewModel::resumeBackup,
-                                        onCancel = { confirmCancelBackup = it },
-                                        onBackUpPending = viewModel::backUpPending
-                                    )
-                                    VaultCollectionsPanel(
-                                        favoriteFolders = state.favoriteFolders,
-                                        showArchived = state.showArchivedSection,
-                                        showHidden = state.showHiddenSection,
-                                        onOpenFolder = onOpenFolder,
-                                        onOpenCollection = onOpenCollection,
-                                        onOpenChannels = onOpenChannels,
-                                        onOpenTrash = onOpenTrash
-                                    )
+                                    if (state.isTelegramConfigured) {
+                                        BackupTelemetryCard(
+                                            state = state,
+                                            scanning = scanning,
+                                            supportsAutoBackup = capabilities.supportsAutoBackup,
+                                            onScanNow = viewModel::scanNow,
+                                            onConfigure = onOpenBackupSettings,
+                                            onPause = viewModel::pauseBackup,
+                                            onResume = viewModel::resumeBackup,
+                                            onCancel = { confirmCancelBackup = it },
+                                            onBackUpPending = viewModel::backUpPending
+                                        )
+                                        VaultCollectionsPanel(
+                                            favoriteFolders = state.favoriteFolders,
+                                            showArchived = state.showArchivedSection,
+                                            showHidden = state.showHiddenSection,
+                                            onOpenFolder = onOpenFolder,
+                                            onOpenCollection = onOpenCollection,
+                                            onOpenChannels = onOpenChannels,
+                                            onOpenTrash = onOpenTrash
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -543,19 +704,35 @@ fun HomeScreen(
                             StorageAndHealthPanel(
                                 state = state,
                                 onSelectCategory = { category ->
-                                    onOpenFilterInMyData(filterForCategory(category))
+                                    if (!state.isTelegramConfigured) onConnectTelegram()
+                                    else onOpenFilterInMyData(filterForCategory(category))
                                 },
-                                onUploadPending = viewModel::backUpPending
+                                onUploadPending = {
+                                    if (!state.isTelegramConfigured) onConnectTelegram()
+                                    else viewModel.backUpPending()
+                                },
+                                onConnectTelegram = onConnectTelegram,
+                                onOpenSource = onOpenSource,
+                                onOpenChannels = onOpenChannels,
+                                onQuickConnectProvider = { type ->
+                                    if (type == StorageProviderType.TELEGRAM) onConnectTelegram()
+                                    else {
+                                        addCloudInitialType = type
+                                        showAddCloud = true
+                                    }
+                                }
                             )
                         }
-                        if (state.showRecentSection) {
+                        if (state.showRecentSection && state.isTelegramConfigured) {
                             item(key = "recent-files") {
                                 RecentFilesPanel(
                                     recentFiles = state.recentFiles,
                                     loading = state.loading,
+                                    isTelegramConfigured = state.isTelegramConfigured,
                                     onOpenFile = onOpenFile,
                                     onOpenMyData = onOpenMyData,
-                                    onUploadNow = onOpenMyDeviceFiles
+                                    onUploadNow = onOpenMyDeviceFiles,
+                                    onConnectTelegram = onConnectTelegram
                                 )
                             }
                         }
@@ -566,29 +743,31 @@ fun HomeScreen(
                                 onOpenTransfers = onOpenTransfers
                             )
                         }
-                        item(key = "backup-status") {
-                            BackupTelemetryCard(
-                                state = state,
-                                scanning = scanning,
-                                supportsAutoBackup = capabilities.supportsAutoBackup,
-                                onScanNow = viewModel::scanNow,
-                                onConfigure = onOpenBackupSettings,
-                                onPause = viewModel::pauseBackup,
-                                onResume = viewModel::resumeBackup,
-                                onCancel = { confirmCancelBackup = it },
-                                onBackUpPending = viewModel::backUpPending
-                            )
-                        }
-                        item(key = "collections-nav") {
-                            VaultCollectionsPanel(
-                                favoriteFolders = state.favoriteFolders,
-                                showArchived = state.showArchivedSection,
-                                showHidden = state.showHiddenSection,
-                                onOpenFolder = onOpenFolder,
-                                onOpenCollection = onOpenCollection,
-                                onOpenChannels = onOpenChannels,
-                                onOpenTrash = onOpenTrash
-                            )
+                        if (state.isTelegramConfigured) {
+                            item(key = "backup-status") {
+                                BackupTelemetryCard(
+                                    state = state,
+                                    scanning = scanning,
+                                    supportsAutoBackup = capabilities.supportsAutoBackup,
+                                    onScanNow = viewModel::scanNow,
+                                    onConfigure = onOpenBackupSettings,
+                                    onPause = viewModel::pauseBackup,
+                                    onResume = viewModel::resumeBackup,
+                                    onCancel = { confirmCancelBackup = it },
+                                    onBackUpPending = viewModel::backUpPending
+                                )
+                            }
+                            item(key = "collections-nav") {
+                                VaultCollectionsPanel(
+                                    favoriteFolders = state.favoriteFolders,
+                                    showArchived = state.showArchivedSection,
+                                    showHidden = state.showHiddenSection,
+                                    onOpenFolder = onOpenFolder,
+                                    onOpenCollection = onOpenCollection,
+                                    onOpenChannels = onOpenChannels,
+                                    onOpenTrash = onOpenTrash
+                                )
+                            }
                         }
                     }
                 }
@@ -653,6 +832,8 @@ private const val RECOVERED_VISIBLE_MS = 2_000L
 @Composable
 private fun HomeSourcesHubCard(
     sources: List<StorageSource>,
+    isTelegramConfigured: Boolean,
+    onConnectTelegram: () -> Unit,
     onOpenSource: (String) -> Unit,
     onAddCloud: () -> Unit,
     onOpenSourcesManager: () -> Unit,
@@ -669,22 +850,28 @@ private fun HomeSourcesHubCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ArzhivaSectionHeader(
-                title = "My Clouds & Drives",
+                title = stringResource(Res.string.home_my_clouds_title),
                 trailing = {
                     ArzhivaSecondaryButton(
-                        text = "Manage",
+                        text = stringResource(Res.string.common_manage),
                         icon = Icons.Outlined.Storage,
                         onClick = onOpenSourcesManager
                     )
                 }
             )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val sourcesRowState = rememberLazyListState()
+            val fallbackDeviceName = stringResource(Res.string.source_this_device)
+            LazyRow(
+                state = sourcesRowState,
+                modifier = Modifier.desktopHorizontalLazyWheel(sourcesRowState),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 val effectiveSources = sources.ifEmpty {
                     listOf(
                         StorageSource(
                             id = "local:device",
                             type = StorageProviderType.LOCAL,
-                            displayName = "This Device"
+                            displayName = fallbackDeviceName
                         )
                     )
                 }
@@ -699,33 +886,28 @@ private fun HomeSourcesHubCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.accentSubtle),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (source.type == StorageProviderType.LOCAL) {
-                                        Icons.Filled.FolderOpen
-                                    } else {
-                                        Icons.Filled.CloudQueue
-                                    },
-                                    contentDescription = null,
-                                    tint = palette.accentPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            val isDownloads = source.id == StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID
+                            ArzhivaIconTile(
+                                icon = when {
+                                    isDownloads -> Icons.Filled.Download
+                                    source.type == StorageProviderType.LOCAL -> Icons.Filled.FolderOpen
+                                    else -> Icons.Filled.CloudQueue
+                                },
+                                tint = palette.accentPrimary,
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                                cornerRadius = 10.dp,
+                                borderColor = null
+                            )
                             Column {
                                 Text(
-                                    text = source.displayName,
+                                    text = source.localizedDisplayName(),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.inkPrimary
                                 )
                                 Text(
-                                    text = source.type.displayName,
+                                    text = source.type.localizedLabel(),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = palette.inkSecondary
                                 )
@@ -744,29 +926,23 @@ private fun HomeSourcesHubCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.accentPrimary.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Add,
-                                    contentDescription = null,
-                                    tint = palette.accentPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            ArzhivaIconTile(
+                                icon = Icons.Filled.Add,
+                                tint = palette.accentPrimary,
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                                cornerRadius = 10.dp,
+                                borderColor = null
+                            )
                             Column {
                                 Text(
-                                    text = "Add Cloud",
+                                    text = stringResource(Res.string.common_add_cloud),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.accentPrimary
                                 )
                                 Text(
-                                    text = "Telegram, S3, NAS",
+                                    text = stringResource(Res.string.home_add_cloud_subtitle),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = palette.inkSecondary
                                 )
@@ -785,29 +961,23 @@ private fun HomeSourcesHubCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.telemetryCobaltSubtle),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Devices,
-                                    contentDescription = null,
-                                    tint = palette.telemetryCobalt,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            ArzhivaIconTile(
+                                icon = Icons.Outlined.Devices,
+                                tint = palette.telemetryCobalt,
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                                cornerRadius = 10.dp,
+                                borderColor = null
+                            )
                             Column {
                                 Text(
-                                    text = "Send Nearby",
+                                    text = stringResource(Res.string.nav_send_nearby),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.inkPrimary
                                 )
                                 Text(
-                                    text = "Same Wi-Fi",
+                                    text = stringResource(Res.string.home_same_wifi),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = palette.inkSecondary
                                 )

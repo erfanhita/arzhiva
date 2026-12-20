@@ -23,6 +23,7 @@ import com.arzhiva.core.media.ApkIconExtractor
 import com.arzhiva.core.media.MediaPart
 import com.arzhiva.core.media.RawPreviewExtractor
 import com.arzhiva.core.telegram.TelegramClient
+import com.arzhiva.core.telegram.TelegramConnectionState
 import com.arzhiva.core.telegram.TelegramDownloadEvent
 import com.arzhiva.domain.model.DriveFile
 import com.arzhiva.domain.model.FileCategory
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Original local files are always plaintext; only remote copies and caches are ever encrypted. */
@@ -52,6 +54,23 @@ class PreviewContentResolver(
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
+
+    suspend fun pruneIfDeletedRemotely(file: DriveFile): Boolean = withContext(dispatchers.io) {
+        if (!file.hasRemoteCopy) return@withContext false
+        val chatId = file.chatId ?: return@withContext false
+        val messageId = file.messageId ?: return@withContext false
+        val state = runCatching { telegramClient.connectionState.value }.getOrNull()
+        val missing = runCatching {
+            telegramClient.chatExists(chatId) == false ||
+                (state == TelegramConnectionState.READY &&
+                    telegramClient.getDocument(chatId, messageId) == null)
+        }.getOrDefault(false)
+        if (!missing) return@withContext false
+        if (!file.hasLocalCopy) {
+            cacheRepository.dropOlderPreviewCaches(file.id, currentPath = "")
+        }
+        true
+    }
 
     fun resolve(file: DriveFile): Flow<PreviewContent> = flow {
         emit(PreviewContent.Loading)

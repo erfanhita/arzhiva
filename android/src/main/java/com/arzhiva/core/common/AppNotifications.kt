@@ -36,6 +36,36 @@ class AppNotifications(
     }
 
     @SuppressLint("MissingPermission")
+    fun notifyDownloadComplete(title: String, message: String) {
+        if (!hasPermission()) return
+        val notification = NotificationCompat.Builder(context, CHANNEL_BACKUP)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setContentIntent(screenIntent(DESTINATION_DOWNLOADER, REQUEST_DOWNLOAD_COMPLETE))
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_DOWNLOAD_COMPLETE, notification)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun notifyTransferComplete(title: String, message: String) {
+        if (!hasPermission()) return
+        val notification = NotificationCompat.Builder(context, CHANNEL_BACKUP)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setContentIntent(screenIntent(DESTINATION_TRANSFERS, REQUEST_TRANSFER_COMPLETE))
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_TRANSFER_COMPLETE, notification)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     fun notifyBackupResult(title: String, message: String) {
         if (!hasPermission()) return
         val notification = NotificationCompat.Builder(context, CHANNEL_BACKUP)
@@ -67,6 +97,22 @@ class AppNotifications(
             .build()
         runCatching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_UPDATE, notification)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun notifyAnnouncement(id: String, title: String, message: String) {
+        if (!hasPermission()) return
+        val notification = NotificationCompat.Builder(context, CHANNEL_UPDATES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentIntent(screenIntent(DESTINATION_ANNOUNCEMENT, REQUEST_ANNOUNCEMENT))
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_ANNOUNCEMENT, notification)
         }
     }
 
@@ -153,10 +199,15 @@ class AppNotifications(
         const val DESTINATION_FILES = NotificationDestinations.FILES
         const val DESTINATION_NOTE = NotificationDestinations.NOTE
         const val DESTINATION_UPDATE = NotificationDestinations.UPDATE
+        const val DESTINATION_ANNOUNCEMENT = NotificationDestinations.ANNOUNCEMENT
+        const val DESTINATION_DOWNLOADER = NotificationDestinations.DOWNLOADER
         private const val REQUEST_FAILURE = 1
         private const val REQUEST_BACKUP = 2
         private const val REQUEST_UPDATE = 4
         private const val REQUEST_SKIP = 5
+        private const val REQUEST_DOWNLOAD_COMPLETE = 6
+        private const val REQUEST_TRANSFER_COMPLETE = 7
+        private const val REQUEST_ANNOUNCEMENT = 8
         const val CHANNEL_TRANSFERS = "transfers"
         const val CHANNEL_BACKUP = "backup"
         const val CHANNEL_FAILURES = "failures"
@@ -169,5 +220,8 @@ class AppNotifications(
         const val NOTIFICATION_ID_PUBLISH = 1005
         const val NOTIFICATION_ID_STREAM = 1006
         const val NOTIFICATION_ID_FREE_UP_SPACE = 1007
+        const val NOTIFICATION_ID_DOWNLOAD_COMPLETE = 1008
+        const val NOTIFICATION_ID_TRANSFER_COMPLETE = 1009
+        const val NOTIFICATION_ID_ANNOUNCEMENT = 1010
     }
 }

@@ -5,4 +5,6 @@ object NotificationDestinations {
     const val FILES = "files"
     const val NOTE = "note"
     const val UPDATE = "update"
+    const val ANNOUNCEMENT = "announcement"
+    const val DOWNLOADER = "downloader"
 }

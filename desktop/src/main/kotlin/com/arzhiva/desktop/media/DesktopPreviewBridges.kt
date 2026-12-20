@@ -152,8 +152,9 @@ class DesktopVideoThumbnailer(
             if (cached.isFile && cached.length() > 0L) {
                 return@withPermit runCatching { cached.readBytes() }.getOrNull()
             }
-            val bytes = probeFrame(binary, file, maxDimension, seekSeconds = 2)
-                ?: probeFrame(binary, file, maxDimension, seekSeconds = 0)
+            val bytes = probeFrame(binary, file, maxDimension, seekSeconds = 2, useThumbnailFilter = true)
+                ?: probeFrame(binary, file, maxDimension, seekSeconds = 2, useThumbnailFilter = false)
+                ?: probeFrame(binary, file, maxDimension, seekSeconds = 0, useThumbnailFilter = false)
             if (bytes != null && bytes.isNotEmpty()) {
                 runCatching { cached.writeBytes(bytes) }
             }
@@ -161,9 +162,19 @@ class DesktopVideoThumbnailer(
         }
     }
 
-    private fun probeFrame(binary: String, file: File, maxDimension: Int, seekSeconds: Int): ByteArray? =
+    private fun probeFrame(
+        binary: String,
+        file: File,
+        maxDimension: Int,
+        seekSeconds: Int,
+        useThumbnailFilter: Boolean
+    ): ByteArray? =
         runCatching {
-            val scaleExpr = "scale='min($maxDimension,iw)':-2"
+            val scaleExpr = if (useThumbnailFilter) {
+                "thumbnail=n=24,scale='min($maxDimension,iw)':-2"
+            } else {
+                "scale='min($maxDimension,iw)':-2"
+            }
             val proc = ProcessBuilder(
                 binary,
                 "-y",

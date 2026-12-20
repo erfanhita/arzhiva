@@ -449,6 +449,12 @@ interface FileDao {
     @Query("SELECT * FROM files WHERE messageId IS NOT NULL")
     suspend fun filesWithRemote(): List<FileEntity>
 
+    @Query("SELECT * FROM files WHERE chatId = :chatId AND messageId IS NULL AND trashedAt IS NULL")
+    suspend fun unlinkedFilesInChat(chatId: Long): List<FileEntity>
+
+    @Query("SELECT * FROM files WHERE chatId IS :chatId AND localPath IS NOT NULL AND trashedAt IS NULL")
+    suspend fun filesWithLocalPathInChat(chatId: Long?): List<FileEntity>
+
     @Query("SELECT localPath FROM files WHERE localPath IS NOT NULL")
     suspend fun allLocalPaths(): List<String>
 

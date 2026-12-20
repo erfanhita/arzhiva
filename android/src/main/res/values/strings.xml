@@ -33,7 +33,7 @@
     <string name="transfer_error_cache_full">Not enough free space for ARZHIVA\'s temporary files. Needs %1$s.</string>
     <string name="transfer_error_upload_ended">Upload ended unexpectedly</string>
     <string name="transfer_error_upload_stalled">Upload stopped responding</string>
-    <string name="transfer_error_connection_unavailable">Could not connect to Telegram. Check your VPN or proxy and try again.</string>
+    <string name="transfer_error_connection_unavailable">Could not connect to Telegram. Check your network or proxy and try again.</string>
     <string name="transfer_error_upload_damaged">The upload didn\'t match the original file. Retry to upload it again.</string>
 
     <!-- Notifications -->

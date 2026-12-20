@@ -28,6 +28,7 @@ val daosModule = module {
     single { get<TeleDriveDatabase>().fileVersionDao() }
     single { get<TeleDriveDatabase>().tagDao() }
     single { get<TeleDriveDatabase>().unifiedSearchFtsDao() }
+    single { get<TeleDriveDatabase>().mediaDownloadDao() }
 }
 
 val useCaseModule = module {

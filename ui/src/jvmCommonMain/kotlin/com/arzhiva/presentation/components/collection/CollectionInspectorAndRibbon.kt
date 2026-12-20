@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import com.arzhiva.presentation.designsystem.desktopHorizontalScroll
 import com.arzhiva.presentation.designsystem.icons.ArzhivaIcons as Icons
 import com.arzhiva.presentation.designsystem.icons.automirrored.filled.DriveFileMove
 import com.arzhiva.presentation.designsystem.icons.filled.Close
@@ -57,6 +58,9 @@ import com.arzhiva.presentation.components.menu.ActionMenu
 import com.arzhiva.presentation.components.file.FileThumbnail
 import com.arzhiva.presentation.components.menu.MenuAction
 import com.arzhiva.presentation.components.file.label
+import com.arzhiva.resources.dlg_close_inspector
+import com.arzhiva.resources.dlg_inspector_caps
+import com.arzhiva.resources.dlg_open_preview
 
 @Composable
 fun DesktopSelectionRibbon(
@@ -163,13 +167,13 @@ fun ArzhivaFileInspectorPanel(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "INSPECTOR",
+                    text = stringResource(Res.string.dlg_inspector_caps),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.accentPrimary
                 )
                 ArzhivaGlassIconButton(
                     icon = Icons.Rounded.Close,
-                    contentDescription = "Close inspector",
+                    contentDescription = stringResource(Res.string.dlg_close_inspector),
                     onClick = onDismiss
                 )
             }
@@ -200,7 +204,7 @@ fun ArzhivaFileInspectorPanel(
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
+                modifier = Modifier.desktopHorizontalScroll(rememberScrollState())
             ) {
                 ArzhivaBadgeChip(
                     text = Formatters.bytes(file.sizeBytes),
@@ -252,7 +256,7 @@ fun ArzhivaFileInspectorPanel(
             Spacer(Modifier.weight(1f, fill = false))
 
             ArzhivaPrimaryButton(
-                text = "Open / Preview",
+                text = stringResource(Res.string.dlg_open_preview),
                 onClick = onOpenPreview,
                 modifier = Modifier.fillMaxWidth()
             )

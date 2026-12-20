@@ -303,6 +303,27 @@ class SyncRepositoryImpl(
             } else {
                 SafeLog.w(TAG, decision.reason ?: "SyncSafetyGuard blocked mass detach")
             }
+            val orphanedUnlinkedIds = fileDao.unlinkedFilesInChat(chatId)
+                .filter {
+                    it.localPath.isNullOrBlank() &&
+                        (it.backupState == BackupState.FAILED ||
+                            it.remoteFileId != null ||
+                            it.remoteUniqueId != null)
+                }
+                .map { it.id }
+            if (orphanedUnlinkedIds.isNotEmpty()) {
+                database.inImmediateTransaction {
+                    orphanedUnlinkedIds.chunked(SQL_BATCH).forEach { batch ->
+                        fileDao.deleteByIds(batch)
+                        filePartDao.deleteFor(batch)
+                        transferDao.deleteStaleDownloadsForFiles(batch)
+                        transferDao.deleteFailedOrCancelledUploadsForFiles(batch)
+                    }
+                }
+                detached += orphanedUnlinkedIds.size
+            }
+            fileDao.clearStaleQueuedStates()
+            fileDao.clearStaleFailedStates()
         }
         _lockedFileCounts.update { counts ->
             val known = if (partial) maxOf(counts[chatId] ?: 0, locked) else locked
@@ -318,7 +339,14 @@ class SyncRepositoryImpl(
         if (stale.isEmpty()) return 0
         database.inImmediateTransaction {
             val (orphaned, localOnly) = stale.partition { it.localPath == null }
-            orphaned.map { it.id }.chunked(SQL_BATCH).forEach { fileDao.deleteByIds(it) }
+            orphaned.map { it.id }.chunked(SQL_BATCH).forEach { batch ->
+                fileDao.deleteByIds(batch)
+                filePartDao.deleteFor(batch)
+                transferDao.deleteFailedOrCancelledUploadsForFiles(batch)
+            }
+            stale.map { it.id }.chunked(SQL_BATCH).forEach { batch ->
+                transferDao.deleteStaleDownloadsForFiles(batch)
+            }
             localOnly.forEach { entity -> fileDao.detachRemote(entity.id) }
         }
         return stale.size

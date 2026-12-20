@@ -17,6 +17,7 @@ import com.arzhiva.resources.language_english
 import com.arzhiva.resources.language_indonesian
 import com.arzhiva.resources.language_italian
 import com.arzhiva.resources.language_labels
+import com.arzhiva.resources.language_persian
 import com.arzhiva.resources.language_portuguese_br
 import com.arzhiva.resources.language_russian
 import com.arzhiva.resources.language_spanish
@@ -79,9 +80,19 @@ internal fun AppearanceSection(state: SettingsUiState, viewModel: SettingsViewMo
     }
 
     if (showLanguageDialog) {
+        val systemLabel = stringResource(Res.string.language_system)
+        val englishLabel = stringResource(Res.string.language_english)
+        val persianLabel = stringResource(Res.string.language_persian)
         ChoiceDialog(
             title = stringResource(Res.string.settings_language),
-            options = AppLanguage.entries.zip(stringArrayResource(Res.array.language_labels)),
+            options = AppLanguage.SUPPORTED_IN_PICKER.map { lang ->
+                lang to when (lang) {
+                    AppLanguage.SYSTEM -> systemLabel
+                    AppLanguage.ENGLISH -> englishLabel
+                    AppLanguage.PERSIAN -> persianLabel
+                    else -> lang.code
+                }
+            },
             selected = prefs.language,
             onSelect = { choice ->
                 showLanguageDialog = false
@@ -109,6 +120,7 @@ internal fun AppearanceSection(state: SettingsUiState, viewModel: SettingsViewMo
                 subtitle = when (prefs.language) {
                     AppLanguage.SYSTEM -> stringResource(Res.string.language_system)
                     AppLanguage.ENGLISH -> stringResource(Res.string.language_english)
+                    AppLanguage.PERSIAN -> stringResource(Res.string.language_persian)
                     AppLanguage.RUSSIAN -> stringResource(Res.string.language_russian)
                     AppLanguage.PORTUGUESE_BR -> stringResource(Res.string.language_portuguese_br)
                     AppLanguage.CHINESE_SIMPLIFIED -> stringResource(Res.string.language_chinese)

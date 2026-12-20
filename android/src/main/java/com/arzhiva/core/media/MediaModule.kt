@@ -9,6 +9,7 @@ import com.arzhiva.presentation.preview.PlatformSqliteInspector
 import androidx.media3.common.util.UnstableApi
 import coil3.ImageLoader
 import coil3.key.Keyer
+import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.Options
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
@@ -24,6 +25,7 @@ val mediaModule = module {
     single {
         ImageLoader.Builder(androidContext())
             .components {
+                add(KtorNetworkFetcherFactory())
                 add(SvgDecoder.Factory())
                 add(VideoFrameDecoder.Factory())
                 add(ThumbnailFetcherFactory(get<ThumbnailStore>()))

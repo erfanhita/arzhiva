@@ -796,12 +796,15 @@ class DesktopMobileParityRenderTest {
             override val uris = MutableStateFlow<List<String>>(emptyList())
             override val text = MutableStateFlow<String?>(null)
             override val pairingCode = MutableStateFlow<String?>(null)
+            override val mediaUrl = MutableStateFlow<String?>(null)
             override fun offer(incoming: List<String>) = Unit
             override fun clear() = Unit
             override fun offerText(incoming: String?) = Unit
             override fun clearText() = Unit
             override fun offerPairingCode(incoming: String?) = Unit
             override fun clearPairingCode() = Unit
+            override fun offerMediaUrl(incoming: String?) = Unit
+            override fun clearMediaUrl() = Unit
         }
         return FilesViewModel(
             savedStateHandle = SavedStateHandle(),

@@ -158,10 +158,16 @@ private fun SortMenuItems(
                         indication = null,
                         role = Role.Button,
                         onClick = {
-                            val newDirection = if (selected && ascending) {
-                                SortDirection.DESCENDING
+                            val newDirection = if (selected) {
+                                if (ascending) SortDirection.DESCENDING else SortDirection.ASCENDING
                             } else {
-                                SortDirection.ASCENDING
+                                when (field) {
+                                    FileSortField.SIZE,
+                                    FileSortField.DATE_MODIFIED,
+                                    FileSortField.DATE_TAKEN,
+                                    FileSortField.DATE_ADDED -> SortDirection.DESCENDING
+                                    else -> SortDirection.ASCENDING
+                                }
                             }
                             onSelect(field, newDirection)
                         }

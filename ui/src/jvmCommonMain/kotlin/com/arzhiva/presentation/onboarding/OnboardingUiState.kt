@@ -7,7 +7,7 @@ import com.arzhiva.domain.model.Country
 import com.arzhiva.domain.model.DriveChannel
 
 data class OnboardingUiState(
-    val step: OnboardingStep = OnboardingStep.WELCOME,
+    val step: OnboardingStep = OnboardingStep.API_CREDENTIALS,
     val envCredentialsAvailable: Boolean = false,
     val working: Boolean = false,
     val error: UiText? = null,
@@ -35,11 +35,11 @@ data class OnboardingUiState(
     val finishing: Boolean = false
 ) {
     val canGoBack: Boolean
-        get() = step == OnboardingStep.API_CREDENTIALS ||
+        get() = !finishing && step != OnboardingStep.DONE && (
             step == OnboardingStep.PHONE ||
-            step == OnboardingStep.EMAIL_ADDRESS ||
-            step == OnboardingStep.EMAIL_CODE ||
-            step == OnboardingStep.CODE ||
-            step == OnboardingStep.PASSWORD ||
-            step == OnboardingStep.BACKUP_SETUP
+                step == OnboardingStep.EMAIL_ADDRESS ||
+                step == OnboardingStep.EMAIL_CODE ||
+                step == OnboardingStep.CODE ||
+                step == OnboardingStep.PASSWORD
+            )
 }

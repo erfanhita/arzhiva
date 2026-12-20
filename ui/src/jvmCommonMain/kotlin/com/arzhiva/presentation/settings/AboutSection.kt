@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
 import com.arzhiva.presentation.designsystem.icons.ArzhivaIcons as Icons
 import com.arzhiva.presentation.designsystem.icons.automirrored.filled.OpenInNew
 import com.arzhiva.presentation.designsystem.icons.filled.AccountCircle
@@ -35,6 +36,7 @@ import com.arzhiva.presentation.designsystem.icons.filled.Favorite
 import com.arzhiva.presentation.designsystem.icons.filled.Layers
 import com.arzhiva.presentation.designsystem.icons.filled.Link
 import com.arzhiva.presentation.designsystem.icons.filled.Refresh
+import com.arzhiva.presentation.designsystem.icons.filled.Star
 import com.arzhiva.presentation.designsystem.icons.filled.Storage
 import com.arzhiva.presentation.designsystem.icons.filled.SystemUpdateAlt
 import com.arzhiva.presentation.designsystem.icons.filled.Warning
@@ -77,9 +79,26 @@ import com.arzhiva.presentation.designsystem.ArzhivaSpacing
 import com.arzhiva.presentation.designsystem.ArzhivaStatusPill
 import com.arzhiva.presentation.designsystem.ArzhivaTone
 import com.arzhiva.presentation.designsystem.LocalArzhivaPalette
+import com.arzhiva.presentation.platform.system.CoffeePurchaseOutcome
+import com.arzhiva.presentation.platform.system.CoffeeTier
 import com.arzhiva.presentation.platform.system.LocalAppVersion
 import com.arzhiva.presentation.platform.system.LocalPlatformCapabilities
+import com.arzhiva.presentation.platform.system.LocalStoreSupportActions
+import com.arzhiva.presentation.platform.system.StoreSupportActions
+import com.arzhiva.presentation.support.SupportArzhivaDialog
 import com.arzhiva.resources.Res
+import com.arzhiva.resources.about_store_check_update_subtitle
+import com.arzhiva.resources.about_store_check_update_title
+import com.arzhiva.resources.about_store_other_apps_subtitle
+import com.arzhiva.resources.about_store_other_apps_title
+import com.arzhiva.resources.about_store_rate_subtitle
+import com.arzhiva.resources.about_store_rate_title
+import com.arzhiva.resources.about_supporter_badge
+import com.arzhiva.resources.about_tipjar_dialog_intro
+import com.arzhiva.resources.about_tipjar_dialog_title
+import com.arzhiva.resources.about_tipjar_subtitle
+import com.arzhiva.resources.about_tipjar_thanks
+import com.arzhiva.resources.about_tipjar_title
 import com.arzhiva.resources.about_backend_connected
 import com.arzhiva.resources.about_backend_summary
 import com.arzhiva.resources.about_backend_title
@@ -139,6 +158,7 @@ import com.arzhiva.resources.settings_share_debug_log
 import com.arzhiva.resources.settings_share_debug_log_subtitle
 import com.arzhiva.resources.usdt_bep20_qr
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -156,7 +176,8 @@ fun AboutSection(state: SettingsUiState, viewModel: SettingsViewModel) {
         state = state,
         updateState = updateState,
         onCheckForUpdates = viewModel::checkForUpdates,
-        onShareDebugLog = viewModel::shareDebugLog
+        onShareDebugLog = viewModel::shareDebugLog,
+        onMarkSupporter = { viewModel.update { it.copy(hasSupportedDevelopment = true) } }
     )
 }
 
@@ -167,7 +188,8 @@ internal fun AboutContent(
     updateState: UpdateState,
     onCheckForUpdates: () -> Unit,
     onShareDebugLog: () -> Unit,
-    onOpenExternalUrl: ((String) -> Unit)? = null
+    onOpenExternalUrl: ((String) -> Unit)? = null,
+    onMarkSupporter: () -> Unit = {}
 ) {
     val palette = LocalArzhivaPalette.current
     val clipboard = LocalClipboardManager.current
@@ -175,6 +197,8 @@ internal fun AboutContent(
     val openExternalUrl: (String) -> Unit = onOpenExternalUrl
         ?: { url -> runCatching { uriHandler.openUri(url) } }
     val capabilities = LocalPlatformCapabilities.current
+    val storeSupportActions = LocalStoreSupportActions.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val appVersion = LocalAppVersion.current
     val platformLabel = stringResource(
         if (capabilities.supportsStartWithComputer) Res.string.about_platform_desktop
@@ -187,6 +211,7 @@ internal fun AboutContent(
     val cacheSizeText = Formatters.bytes(state.cacheStats.totalBytes)
     var copiedSummary by remember { mutableStateOf(false) }
     var showSupportDialog by remember { mutableStateOf(false) }
+    var showStoreTipJarDialog by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(updateState) {
@@ -205,6 +230,15 @@ internal fun AboutContent(
     if (showSupportDialog) {
         SupportDevelopmentDialog(
             onDismiss = { showSupportDialog = false }
+        )
+    }
+
+    if (showStoreTipJarDialog) {
+        StoreTipJarDialog(
+            storeSupportActions = storeSupportActions,
+            isPersian = isRtl,
+            onSupporterUnlocked = onMarkSupporter,
+            onDismiss = { showStoreTipJarDialog = false }
         )
     }
 
@@ -258,6 +292,12 @@ internal fun AboutContent(
                     text = platformLabel,
                     tone = ArzhivaTone.COBALT
                 )
+                if (state.preferences.hasSupportedDevelopment) {
+                    ArzhivaBadgeChip(
+                        text = stringResource(Res.string.about_supporter_badge),
+                        tone = ArzhivaTone.AMBER
+                    )
+                }
             }
             Text(
                 text = stringResource(Res.string.about_tagline),
@@ -274,75 +314,6 @@ internal fun AboutContent(
         }
     }
 
-    SettingsSectionTitle(stringResource(Res.string.about_section_updates))
-    SettingsGroup {
-        add {
-            val updateSubtitle = when (updateState) {
-                UpdateState.Idle -> stringResource(Res.string.about_check_updates_idle)
-                UpdateState.Checking -> stringResource(Res.string.about_check_updates_checking)
-                is UpdateState.UpToDate -> stringResource(Res.string.about_no_update)
-                is UpdateState.Available -> stringResource(
-                    Res.string.about_check_updates_available,
-                    updateState.release.version
-                )
-
-                is UpdateState.Failed -> stringResource(
-                    Res.string.about_check_updates_failed,
-                    updateState.reason
-                )
-            }
-            SettingsClickRow(
-                title = stringResource(Res.string.about_check_updates_title),
-                subtitle = updateSubtitle,
-                titleColor = if (updateState is UpdateState.Failed) palette.statusDanger else null,
-                icon = if (updateState is UpdateState.Failed) Icons.Filled.Refresh else Icons.Filled.SystemUpdateAlt,
-                trailing = {
-                    when (updateState) {
-                        UpdateState.Checking -> {
-                            CircularProgressIndicator(
-                                color = palette.accentPrimary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        is UpdateState.UpToDate -> {
-                            ArzhivaBadgeChip(
-                                text = stringResource(Res.string.about_check_updates_up_to_date_badge),
-                                tone = ArzhivaTone.SUCCESS
-                            )
-                        }
-
-                        is UpdateState.Available -> {
-                            ArzhivaBadgeChip(
-                                text = "v${updateState.release.version}",
-                                tone = ArzhivaTone.TEAL,
-                                forceLtrText = true
-                            )
-                        }
-
-                        is UpdateState.Failed -> {
-                            ArzhivaSecondaryButton(
-                                text = stringResource(Res.string.about_check_updates_retry),
-                                tone = ArzhivaTone.DANGER,
-                                onClick = onCheckForUpdates
-                            )
-                        }
-
-                        UpdateState.Idle -> Unit
-                    }
-                },
-                onClick = {
-                    if (updateState is UpdateState.Available) {
-                        showUpdateDialog = true
-                    } else if (updateState !is UpdateState.Checking) {
-                        onCheckForUpdates()
-                    }
-                }
-            )
-        }
-    }
-
     val externalLinkIcon: @Composable () -> Unit = {
         Icon(
             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
@@ -350,6 +321,91 @@ internal fun AboutContent(
             tint = palette.inkTertiary,
             modifier = Modifier.size(16.dp)
         )
+    }
+
+    val storeLabel = if (isRtl) storeSupportActions.storeNameFa else storeSupportActions.storeNameEn
+    if (capabilities.isIranStoreBuild && storeSupportActions.supportsStoreIabTipJar) {
+        SettingsSectionTitle(stringResource(Res.string.about_section_updates))
+        SettingsGroup {
+            add {
+                SettingsClickRow(
+                    title = stringResource(Res.string.about_store_check_update_title),
+                    subtitle = stringResource(Res.string.about_store_check_update_subtitle, storeLabel),
+                    icon = Icons.Filled.SystemUpdateAlt,
+                    trailing = externalLinkIcon,
+                    onClick = { storeSupportActions.checkStoreUpdate() }
+                )
+            }
+        }
+    } else if (!capabilities.isIranStoreBuild) {
+        SettingsSectionTitle(stringResource(Res.string.about_section_updates))
+        SettingsGroup {
+            add {
+                val updateSubtitle = when (updateState) {
+                    UpdateState.Idle -> stringResource(Res.string.about_check_updates_idle)
+                    UpdateState.Checking -> stringResource(Res.string.about_check_updates_checking)
+                    is UpdateState.UpToDate -> stringResource(Res.string.about_no_update)
+                    is UpdateState.Available -> stringResource(
+                        Res.string.about_check_updates_available,
+                        updateState.release.version
+                    )
+
+                    is UpdateState.Failed -> stringResource(
+                        Res.string.about_check_updates_failed,
+                        updateState.reason
+                    )
+                }
+                SettingsClickRow(
+                    title = stringResource(Res.string.about_check_updates_title),
+                    subtitle = updateSubtitle,
+                    titleColor = if (updateState is UpdateState.Failed) palette.statusDanger else null,
+                    icon = if (updateState is UpdateState.Failed) Icons.Filled.Refresh else Icons.Filled.SystemUpdateAlt,
+                    trailing = {
+                        when (updateState) {
+                            UpdateState.Checking -> {
+                                CircularProgressIndicator(
+                                    color = palette.accentPrimary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            is UpdateState.UpToDate -> {
+                                ArzhivaBadgeChip(
+                                    text = stringResource(Res.string.about_check_updates_up_to_date_badge),
+                                    tone = ArzhivaTone.SUCCESS
+                                )
+                            }
+
+                            is UpdateState.Available -> {
+                                ArzhivaBadgeChip(
+                                    text = "v${updateState.release.version}",
+                                    tone = ArzhivaTone.TEAL,
+                                    forceLtrText = true
+                                )
+                            }
+
+                            is UpdateState.Failed -> {
+                                ArzhivaSecondaryButton(
+                                    text = stringResource(Res.string.about_check_updates_retry),
+                                    tone = ArzhivaTone.DANGER,
+                                    onClick = onCheckForUpdates
+                                )
+                            }
+
+                            UpdateState.Idle -> Unit
+                        }
+                    },
+                    onClick = {
+                        if (updateState is UpdateState.Available) {
+                            showUpdateDialog = true
+                        } else if (updateState !is UpdateState.Checking) {
+                            onCheckForUpdates()
+                        }
+                    }
+                )
+            }
+        }
     }
 
     SettingsSectionTitle(stringResource(Res.string.about_section_project))
@@ -370,23 +426,25 @@ internal fun AboutContent(
                 onClick = { openExternalUrl(WEBSITE_URL) }
             )
         }
-        add {
-            SettingsClickRow(
-                title = stringResource(Res.string.about_github_title),
-                subtitle = stringResource(Res.string.about_github_subtitle),
-                icon = Icons.Filled.Code,
-                trailing = externalLinkIcon,
-                onClick = { openExternalUrl(GITHUB_REPO_URL) }
-            )
-        }
-        add {
-            SettingsClickRow(
-                title = stringResource(Res.string.about_github_profile_title),
-                subtitle = stringResource(Res.string.about_github_profile_subtitle),
-                icon = Icons.Filled.Link,
-                trailing = externalLinkIcon,
-                onClick = { openExternalUrl(GITHUB_PROFILE_URL) }
-            )
+        if (!capabilities.isIranStoreBuild) {
+            add {
+                SettingsClickRow(
+                    title = stringResource(Res.string.about_github_title),
+                    subtitle = stringResource(Res.string.about_github_subtitle),
+                    icon = Icons.Filled.Code,
+                    trailing = externalLinkIcon,
+                    onClick = { openExternalUrl(GITHUB_REPO_URL) }
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = stringResource(Res.string.about_github_profile_title),
+                    subtitle = stringResource(Res.string.about_github_profile_subtitle),
+                    icon = Icons.Filled.Link,
+                    trailing = externalLinkIcon,
+                    onClick = { openExternalUrl(GITHUB_PROFILE_URL) }
+                )
+            }
         }
         add {
             SettingsClickRow(
@@ -397,13 +455,42 @@ internal fun AboutContent(
                 onClick = { openExternalUrl(LICENSE_URL) }
             )
         }
-        add {
-            SettingsClickRow(
-                title = stringResource(Res.string.about_support_title),
-                subtitle = stringResource(Res.string.about_support_subtitle),
-                icon = Icons.Filled.Favorite,
-                onClick = { showSupportDialog = true }
-            )
+        if (capabilities.isIranStoreBuild && storeSupportActions.supportsStoreIabTipJar) {
+            add {
+                SettingsClickRow(
+                    title = stringResource(Res.string.about_tipjar_title),
+                    subtitle = stringResource(Res.string.about_tipjar_subtitle, storeLabel),
+                    icon = Icons.Filled.Favorite,
+                    onClick = { showStoreTipJarDialog = true }
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = stringResource(Res.string.about_store_rate_title),
+                    subtitle = stringResource(Res.string.about_store_rate_subtitle, storeLabel),
+                    icon = Icons.Filled.Star,
+                    trailing = externalLinkIcon,
+                    onClick = { storeSupportActions.openStoreComment() }
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = stringResource(Res.string.about_store_other_apps_title),
+                    subtitle = stringResource(Res.string.about_store_other_apps_subtitle, storeLabel),
+                    icon = Icons.Filled.Layers,
+                    trailing = externalLinkIcon,
+                    onClick = { storeSupportActions.openDeveloperOtherApps() }
+                )
+            }
+        } else if (!capabilities.isIranStoreBuild) {
+            add {
+                SettingsClickRow(
+                    title = stringResource(Res.string.about_support_title),
+                    subtitle = stringResource(Res.string.about_support_subtitle),
+                    icon = Icons.Filled.Favorite,
+                    onClick = { showSupportDialog = true }
+                )
+            }
         }
     }
 
@@ -672,4 +759,21 @@ internal fun SupportDevelopmentDialog(
             )
         }
     }
+}
+
+@Composable
+internal fun StoreTipJarDialog(
+    storeSupportActions: StoreSupportActions,
+    isPersian: Boolean,
+    onSupporterUnlocked: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    SupportArzhivaDialog(
+        storeSupportActions = storeSupportActions,
+        isPersian = isPersian,
+        hasSupported = false,
+        onSupporterUnlocked = onSupporterUnlocked,
+        onDismiss = onDismiss,
+        startOnThanksIfSupported = false
+    )
 }

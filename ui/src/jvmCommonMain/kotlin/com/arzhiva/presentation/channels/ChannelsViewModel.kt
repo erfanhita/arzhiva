@@ -7,15 +7,24 @@ import com.arzhiva.core.common.AppResult
 import com.arzhiva.domain.insights.StorageInsights
 import com.arzhiva.domain.model.DriveChannel
 import com.arzhiva.domain.repository.ChannelRepository
+import com.arzhiva.domain.repository.SettingsRepository
 import com.arzhiva.domain.repository.StorageSourceRepository
+import com.arzhiva.domain.storage.StorageProviderType
 import com.arzhiva.domain.storage.StorageSource
 import com.arzhiva.domain.usecase.ObserveStorageInsightsUseCase
 import com.arzhiva.domain.webdav.LocalWebDavController
 import com.arzhiva.domain.webdav.LocalWebDavState
+import com.arzhiva.presentation.common.CloudStorageUsage
 import com.arzhiva.presentation.common.UiText
 import com.arzhiva.presentation.common.toUiText
 import com.arzhiva.resources.Res
 import com.arzhiva.resources.app_drive_recreated
+import com.arzhiva.resources.ch_removing_source
+import com.arzhiva.resources.ch_renaming_source
+import com.arzhiva.resources.ch_repo_unavailable
+import com.arzhiva.resources.ch_saving_source
+import com.arzhiva.resources.ch_source_connected
+import com.arzhiva.resources.ch_updating_default_source
 import com.arzhiva.resources.channels_creating_drive
 import com.arzhiva.resources.channels_deleting
 import com.arzhiva.resources.channels_looking_for_drives
@@ -24,21 +33,32 @@ import com.arzhiva.resources.channels_removed_missing
 import com.arzhiva.resources.channels_renaming
 import com.arzhiva.resources.channels_updating_picture
 import com.arzhiva.resources.message_created_drive
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class ChannelsViewModel(
     private val channelRepository: ChannelRepository,
     observeStorageInsights: ObserveStorageInsightsUseCase,
     private val localWebDavController: LocalWebDavController,
-    private val storageSourceRepository: StorageSourceRepository? = null
+    private val storageSourceRepository: StorageSourceRepository? = null,
+    private val settingsRepository: SettingsRepository? = null
 ) : ViewModel() {
 
     val webDavState: StateFlow<LocalWebDavState> = localWebDavController.state
@@ -53,20 +73,87 @@ class ChannelsViewModel(
         (storageSourceRepository?.observeSources() ?: flowOf(emptyList()))
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val isTelegramConfigured: StateFlow<Boolean> =
+        (settingsRepository?.preferences?.map { it.onboardingComplete } ?: flowOf(true))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), settingsRepository == null)
+
+    private val _cloudQuotas = MutableStateFlow<Map<String, CloudStorageUsage>>(emptyMap())
+    val cloudQuotas: StateFlow<Map<String, CloudStorageUsage>> = _cloudQuotas.asStateFlow()
+
     private val _working = MutableStateFlow<UiText?>(null)
     val working: StateFlow<UiText?> = _working.asStateFlow()
 
     private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
     val messages = _messages.asSharedFlow()
 
+    private var quotaRefreshJob: Job? = null
+
     init {
         viewModelScope.launch {
             storageSourceRepository?.ensureLocalSource()
         }
-        refresh(suppressAuthError = true)
+        if (storageSourceRepository != null) {
+            viewModelScope.launch {
+                sources
+                    .map { list ->
+                        list.filter { it.type != StorageProviderType.LOCAL && it.type != StorageProviderType.TELEGRAM }
+                    }
+                    .distinctUntilChanged()
+                    .collectLatest { cloudSources ->
+                        fetchCloudQuotas(cloudSources)
+                    }
+            }
+        }
+        viewModelScope.launch {
+            val tgReady = settingsRepository?.preferences?.first()?.onboardingComplete ?: true
+            if (tgReady) {
+                refresh(suppressAuthError = true)
+            }
+        }
     }
 
-    fun refresh() = refresh(suppressAuthError = false)
+    fun refreshCloudQuotas() {
+        val repo = storageSourceRepository ?: return
+        quotaRefreshJob?.cancel()
+        quotaRefreshJob = viewModelScope.launch {
+            val cloudSources = sources.value.filter {
+                it.type != StorageProviderType.LOCAL && it.type != StorageProviderType.TELEGRAM
+            }
+            fetchCloudQuotas(cloudSources)
+        }
+    }
+
+    private suspend fun fetchCloudQuotas(cloudSources: List<StorageSource>) {
+        val repo = storageSourceRepository ?: return
+        if (cloudSources.isEmpty()) {
+            _cloudQuotas.value = emptyMap()
+            return
+        }
+        val fetched = coroutineScope {
+            cloudSources.map { src ->
+                async(Dispatchers.IO) {
+                    val space = withTimeoutOrNull(8_000L) {
+                        runCatching { repo.freeAndTotalBytes(src.id) }.getOrNull()
+                    }
+                    space?.let { (free, total) ->
+                        if (total > 0L) {
+                            src.id to CloudStorageUsage(
+                                usedBytes = (total - free).coerceAtLeast(0L),
+                                totalBytes = total,
+                                freeBytes = free.coerceAtLeast(0L)
+                            )
+                        } else null
+                    }
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
+        _cloudQuotas.value = fetched
+    }
+
+    fun refresh() {
+        refreshCloudQuotas()
+        refresh(suppressAuthError = false)
+    }
 
     private fun refresh(suppressAuthError: Boolean) = run(
         label = UiText.Resource(Res.string.channels_looking_for_drives),
@@ -95,33 +182,41 @@ class ChannelsViewModel(
             ?: AppResult.Failure(AppError.UnsupportedOperation("Storage source repository unavailable"))
 
     fun addOrUpdateSource(source: StorageSource, rawSecretJson: String?) {
-        val repo = storageSourceRepository ?: return
-        run(UiText.Plain("Saving ${source.displayName}...")) {
+        val repo = storageSourceRepository ?: run {
+            _messages.tryEmit(UiText.Resource(Res.string.ch_repo_unavailable))
+            return
+        }
+        _working.value = UiText.Resource(Res.string.ch_saving_source, source.displayName)
+        viewModelScope.launch {
             val res = repo.addOrUpdateSource(source, rawSecretJson)
-            if (res is AppResult.Success) {
-                _messages.tryEmit(UiText.Plain("${source.displayName} connected"))
+            _working.value = null
+            when (res) {
+                is AppResult.Success -> {
+                    _messages.tryEmit(UiText.Resource(Res.string.ch_source_connected, source.displayName))
+                    refreshCloudQuotas()
+                }
+                is AppResult.Failure -> _messages.tryEmit(res.error.toUiText())
             }
-            res
         }
     }
 
     fun renameSource(id: String, newName: String) {
         val repo = storageSourceRepository ?: return
-        run(UiText.Plain("Renaming source...")) {
+        run(UiText.Resource(Res.string.ch_renaming_source)) {
             repo.renameSource(id, newName)
         }
     }
 
     fun setDefaultSource(id: String) {
         val repo = storageSourceRepository ?: return
-        run(UiText.Plain("Updating default source...")) {
+        run(UiText.Resource(Res.string.ch_updating_default_source)) {
             repo.setDefaultSource(id)
         }
     }
 
     fun removeSource(id: String) {
         val repo = storageSourceRepository ?: return
-        run(UiText.Plain("Removing source...")) {
+        run(UiText.Resource(Res.string.ch_removing_source)) {
             repo.removeSource(id)
         }
     }
@@ -209,9 +304,14 @@ class ChannelsViewModel(
             val result = block()
             _working.value = null
             if (result is AppResult.Failure) {
-                val isUnauth = result.error is AppError.AuthenticationRequired
-                if (!(suppressAuthError && isUnauth)) {
+                val isUnauth = result.error is AppError.AuthenticationRequired ||
+                    (result.error as? AppError.TelegramError)?.let {
+                        it.code == 401 || it.message.contains("Unauthorized", ignoreCase = true)
+                    } == true
+                if (!isUnauth) {
                     _messages.tryEmit(result.error.toUiText())
+                } else if (!suppressAuthError) {
+                    _messages.tryEmit(UiText.Plain("Sign in to Telegram first to scan for Telegram drives."))
                 }
             }
         }

@@ -41,7 +41,7 @@ object DeviceFileCategoryMatcher {
                     MimeTypes.isRasterExtraImage(mime, fileName)
 
             DeviceFileCategory.VIDEOS ->
-                MimeTypes.isVideo(mime)
+                MimeTypes.isVideo(mime, fileName)
 
             DeviceFileCategory.PDFS ->
                 MimeTypes.isPdf(mime, fileName) || ext == "pdf"
@@ -60,7 +60,7 @@ object DeviceFileCategoryMatcher {
                         )
 
             DeviceFileCategory.AUDIO ->
-                MimeTypes.isAudio(mime)
+                MimeTypes.isAudio(mime, fileName)
 
             DeviceFileCategory.ARCHIVES ->
                 MimeTypes.isArchive(mime, fileName) ||

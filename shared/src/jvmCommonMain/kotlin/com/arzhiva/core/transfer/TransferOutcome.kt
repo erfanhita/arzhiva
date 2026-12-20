@@ -8,6 +8,7 @@ sealed interface TransferOutcome {
         val message: String,
         val retryAfterSeconds: Int? = null,
         val damaged: Boolean = false,
-        val connectionUnavailable: Boolean = false
+        val connectionUnavailable: Boolean = false,
+        val permanent: Boolean = false
     ) : TransferOutcome
 }

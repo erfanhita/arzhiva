@@ -10,6 +10,7 @@ import com.arzhiva.core.files.DownloadWriter
 import com.arzhiva.core.files.FileImporter
 import com.arzhiva.core.files.Hashing
 import com.arzhiva.core.files.LocalCopyDeleter
+import com.arzhiva.core.files.MimeTypes
 import com.arzhiva.core.files.PartialDownload
 import com.arzhiva.core.media.ThumbnailStore
 import com.arzhiva.core.telegram.TelegramClient
@@ -32,6 +33,7 @@ import com.arzhiva.data.remote.telegram.RemoteFileManifest
 import com.arzhiva.data.sync.FileBase
 import com.arzhiva.data.sync.FolderPathResolver
 import com.arzhiva.domain.model.BackupState
+import com.arzhiva.domain.model.FileCategory
 import com.arzhiva.domain.model.TransferStage
 import com.arzhiva.domain.model.TransferState
 import com.arzhiva.domain.model.TransferType
@@ -160,15 +162,49 @@ class TransferExecutor(
     private suspend fun executeUpload(transfer: TransferEntity): TransferOutcome {
         val fileId = transfer.fileId
             ?: return TransferOutcome.Failed(messages.noFileReference)
-        val entity = fileDao.byId(fileId)
-            ?: return TransferOutcome.Failed(messages.fileRecordMissing)
-        val localPath = entity.localPath
-            ?: return TransferOutcome.Failed(messages.noLocalCopy)
-        val sourceFile = File(localPath)
-        if (!sourceFile.exists()) return TransferOutcome.Failed(messages.localFileGone)
-
         val prefs = settingsRepository.preferences.first()
-        val chatId = transfer.chatId
+        val existingEntity = fileDao.byId(fileId)
+        val entity = existingEntity ?: run {
+            val path = transfer.localPath?.takeIf { File(it).exists() }
+                ?: return TransferOutcome.Failed(messages.fileRecordMissing)
+            val source = File(path)
+            val mime = MimeTypes.fromFileName(transfer.displayName)
+            val now = System.currentTimeMillis()
+            FileEntity(
+                id = fileId,
+                folderId = null,
+                name = transfer.displayName,
+                sizeBytes = source.length().takeIf { it > 0 } ?: transfer.sizeBytes,
+                mimeType = mime,
+                category = FileCategory.fromMimeType(mime),
+                localPath = path,
+                contentHash = null,
+                chatId = prefs.storageChatId ?: transfer.chatId,
+                messageId = null,
+                remoteFileId = null,
+                remoteUniqueId = null,
+                backupState = BackupState.UPLOADING,
+                isAvailableOffline = true,
+                createdAt = now,
+                modifiedAt = now,
+                addedAt = now
+            ).also { fileDao.upsert(it) }
+        }
+        val localPath = entity.localPath
+            ?: return TransferOutcome.Failed(messages.noLocalCopy, permanent = true)
+        val sourceFile = File(localPath)
+        if (!sourceFile.exists()) {
+            fileDao.setLocalPath(entity.id, null)
+            if (entity.messageId == null && entity.trashedAt == null) {
+                fileDao.deleteByIds(listOf(entity.id))
+                filePartDao.deleteFor(listOf(entity.id))
+            } else {
+                fileDao.setBackupStateIfLocalOnly(entity.id, BackupState.FAILED)
+            }
+            return TransferOutcome.Failed(messages.localFileGone, permanent = true)
+        }
+
+        val chatId = (if (existingEntity == null) prefs.storageChatId ?: transfer.chatId else transfer.chatId)
             ?: entity.chatId
             ?: telegramClient.ensureStorageChat(prefs.storageChatId).also { resolved ->
                 if (resolved != prefs.storageChatId) {
@@ -516,7 +552,7 @@ class TransferExecutor(
         if (filePartDao.countOf(entity.id) > 1) return downloadInParts(transfer, entity)
 
         val remoteFileId = entity.remoteFileId
-            ?: return TransferOutcome.Failed(messages.noRemoteCopy)
+            ?: return TransferOutcome.Failed(messages.noRemoteCopy, permanent = true)
 
         val startedAt = System.currentTimeMillis()
         val ticker = ProgressTicker().apply { start(0, startedAt) }
@@ -551,11 +587,34 @@ class TransferExecutor(
         } catch (e: TransferControlException) {
             if (e.paused) TransferOutcome.Paused else TransferOutcome.Canceled
         } catch (e: TelegramException) {
-            TransferOutcome.Failed(
-                message = e.message,
-                retryAfterSeconds = e.retryAfterSeconds,
-                connectionUnavailable = e.code == CONNECTION_UNREACHABLE_CODE
-            )
+            val messageGone = e.code != CONNECTION_UNREACHABLE_CODE &&
+                !e.isRateLimit &&
+                entity.chatId != null &&
+                entity.messageId != null &&
+                runCatching {
+                    telegramClient.chatExists(entity.chatId) == false ||
+                        (telegramClient.connectionState.value == TelegramConnectionState.READY &&
+                            telegramClient.getDocument(entity.chatId, entity.messageId) == null)
+                }.getOrDefault(false)
+            if (messageGone) {
+                val hasValidLocal = !entity.localPath.isNullOrBlank() && File(entity.localPath).exists()
+                if (hasValidLocal) {
+                    fileDao.detachRemote(entity.id)
+                } else {
+                    fileDao.deleteByIds(listOf(entity.id))
+                    filePartDao.deleteFor(listOf(entity.id))
+                }
+                TransferOutcome.Failed(
+                    message = "File was deleted from Telegram",
+                    permanent = true
+                )
+            } else {
+                TransferOutcome.Failed(
+                    message = e.message,
+                    retryAfterSeconds = e.retryAfterSeconds,
+                    connectionUnavailable = e.code == CONNECTION_UNREACHABLE_CODE
+                )
+            }
         }
     }
 
@@ -625,11 +684,34 @@ class TransferExecutor(
             }
             if (e.paused) TransferOutcome.Paused else TransferOutcome.Canceled
         } catch (e: TelegramException) {
-            TransferOutcome.Failed(
-                message = e.message,
-                retryAfterSeconds = e.retryAfterSeconds,
-                connectionUnavailable = e.code == CONNECTION_UNREACHABLE_CODE
-            )
+            val messageGone = e.code != CONNECTION_UNREACHABLE_CODE &&
+                !e.isRateLimit &&
+                entity.chatId != null &&
+                entity.messageId != null &&
+                runCatching {
+                    telegramClient.chatExists(entity.chatId) == false ||
+                        (telegramClient.connectionState.value == TelegramConnectionState.READY &&
+                            telegramClient.getDocument(entity.chatId, entity.messageId) == null)
+                }.getOrDefault(false)
+            if (messageGone) {
+                val hasValidLocal = !entity.localPath.isNullOrBlank() && File(entity.localPath).exists()
+                if (hasValidLocal) {
+                    fileDao.detachRemote(entity.id)
+                } else {
+                    fileDao.deleteByIds(listOf(entity.id))
+                    filePartDao.deleteFor(listOf(entity.id))
+                }
+                TransferOutcome.Failed(
+                    message = "File was deleted from Telegram",
+                    permanent = true
+                )
+            } else {
+                TransferOutcome.Failed(
+                    message = e.message,
+                    retryAfterSeconds = e.retryAfterSeconds,
+                    connectionUnavailable = e.code == CONNECTION_UNREACHABLE_CODE
+                )
+            }
         }
     }
 

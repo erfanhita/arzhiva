@@ -92,6 +92,7 @@ import com.arzhiva.presentation.designsystem.ArzhivaSkeletonList
 import com.arzhiva.presentation.designsystem.ArzhivaSpacing
 import com.arzhiva.presentation.designsystem.ArzhivaTone
 import com.arzhiva.presentation.designsystem.ArzhivaViewportClass
+import com.arzhiva.presentation.designsystem.desktopHorizontalScroll
 import com.arzhiva.presentation.designsystem.rememberArzhivaViewportClass
 import com.arzhiva.presentation.navigation.LocalBottomBarInset
 import com.arzhiva.presentation.platform.system.LocalPlatformCapabilities
@@ -120,6 +121,9 @@ import com.arzhiva.resources.search_section_files
 import com.arzhiva.resources.search_section_folders
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import com.arzhiva.presentation.common.localizedDisplayName
+import com.arzhiva.resources.search_all_sources
+import com.arzhiva.resources.search_unified_index
 
 @Composable
 fun SearchScreen(
@@ -284,7 +288,7 @@ fun SearchScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
+                        .desktopHorizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -315,19 +319,19 @@ fun SearchScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
+                            .desktopHorizontalScroll(rememberScrollState())
                             .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (state.sources.size > 1) {
                             ArzhivaFilterChip(
-                                label = "All Sources",
+                                label = stringResource(Res.string.search_all_sources),
                                 selected = state.selectedSourceId == null,
                                 onClick = { viewModel.setSourceFilter(null) }
                             )
                             state.sources.forEach { src ->
                                 ArzhivaFilterChip(
-                                    label = src.displayName,
+                                    label = src.localizedDisplayName(),
                                     selected = state.selectedSourceId == src.id,
                                     onClick = {
                                         viewModel.setSourceFilter(
@@ -462,7 +466,7 @@ fun SearchScreen(
                                 if (state.unifiedHits.isNotEmpty()) {
                                     item(key = "unified_hits_header") {
                                         SearchSectionHeader(
-                                            title = "UNIFIED MULTI-SOURCE INDEX (${state.unifiedHits.size})",
+                                            title = stringResource(Res.string.search_unified_index, state.unifiedHits.size),
                                             modifier = Modifier.animateItem()
                                         )
                                     }

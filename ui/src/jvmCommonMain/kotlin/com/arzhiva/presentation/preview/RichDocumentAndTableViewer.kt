@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import com.arzhiva.presentation.designsystem.desktopHorizontalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +43,9 @@ import com.arzhiva.presentation.designsystem.ArzhivaGlassVariant
 import com.arzhiva.presentation.designsystem.ArzhivaSpacing
 import com.arzhiva.presentation.designsystem.ArzhivaTone
 import com.arzhiva.presentation.designsystem.LocalArzhivaPalette
+import com.arzhiva.resources.Res
+import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.dlg_preview_capped
 
 /**
  * Shared rich-document viewer (DOCX, PPTX, ODT, ODP, EPUB, RTF, EML, VCF, ICS, HTML, SQLite)
@@ -146,7 +150,7 @@ fun DataTableViewer(
                 tone = ArzhivaTone.NEUTRAL
             )
             if (activeSheet.truncated) {
-                ArzhivaBadgeChip(text = "Preview capped", tone = ArzhivaTone.AMBER)
+                ArzhivaBadgeChip(text = stringResource(Res.string.dlg_preview_capped), tone = ArzhivaTone.AMBER)
             }
         }
 
@@ -154,7 +158,7 @@ fun DataTableViewer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .desktopHorizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 table.sheets.forEachIndexed { idx, sheet ->
@@ -174,7 +178,7 @@ fun DataTableViewer(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            Column(modifier = Modifier.fillMaxSize().horizontalScroll(hScroll)) {
+            Column(modifier = Modifier.fillMaxSize().desktopHorizontalScroll(hScroll)) {
                 if (activeSheet.headers.isNotEmpty()) {
                     Row(
                         modifier = Modifier

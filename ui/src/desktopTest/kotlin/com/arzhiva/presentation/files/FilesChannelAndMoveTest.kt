@@ -170,11 +170,14 @@ class FilesChannelAndMoveTest {
             override fun observeEnabledSources(): Flow<List<StorageSource>> = flowOf(all)
             override suspend fun getSources(): List<StorageSource> = all
             override suspend fun ensureLocalSource(): StorageSource = localSource
+            override suspend fun ensureDownloadsSource(): StorageSource = localSource
             override suspend fun listEntries(
                 sourceId: String,
                 path: String,
                 includeHidden: Boolean
             ): AppResult<List<StorageEntry>> = AppResult.Success(emptyList())
+
+            override fun supportsDeviceTrash(): Boolean = false
         }
 
         private var nextImportSeq = 0
@@ -287,12 +290,15 @@ class FilesChannelAndMoveTest {
             override val uris = MutableStateFlow<List<String>>(emptyList())
             override val text = MutableStateFlow<String?>(null)
             override val pairingCode = MutableStateFlow<String?>(null)
+            override val mediaUrl = MutableStateFlow<String?>(null)
             override fun offer(incoming: List<String>) = Unit
             override fun clear() = Unit
             override fun offerText(incoming: String?) = Unit
             override fun clearText() = Unit
             override fun offerPairingCode(incoming: String?) = Unit
             override fun clearPairingCode() = Unit
+            override fun offerMediaUrl(incoming: String?) = Unit
+            override fun clearMediaUrl() = Unit
         }
 
         val viewModel = FilesViewModel(

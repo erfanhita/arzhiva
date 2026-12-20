@@ -10,6 +10,8 @@ interface PendingShare {
 
     val pairingCode: StateFlow<String?>
 
+    val mediaUrl: StateFlow<String?>
+
     fun offer(incoming: List<String>)
 
     fun clear()
@@ -21,4 +23,8 @@ interface PendingShare {
     fun offerPairingCode(incoming: String?)
 
     fun clearPairingCode()
+
+    fun offerMediaUrl(incoming: String?)
+
+    fun clearMediaUrl()
 }

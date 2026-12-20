@@ -47,6 +47,23 @@ import com.arzhiva.presentation.designsystem.icons.filled.ContentCopy
 import com.arzhiva.presentation.designsystem.icons.filled.FolderOpen
 import com.arzhiva.presentation.designsystem.icons.filled.QrCodeScanner
 import com.arzhiva.presentation.designsystem.icons.filled.Wifi
+import com.arzhiva.resources.Res
+import com.arzhiva.resources.nearby_status_off
+import com.arzhiva.resources.nearby_status_running
+import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_copy
+import com.arzhiva.resources.common_new_link
+import com.arzhiva.resources.common_port
+import com.arzhiva.resources.common_stop
+import com.arzhiva.resources.nearby_open_file_manager
+import com.arzhiva.resources.nearby_port_range
+import com.arzhiva.resources.nearby_qr_cd
+import com.arzhiva.resources.nearby_scan_other_hint
+import com.arzhiva.resources.nearby_scan_phone_hint
+import com.arzhiva.resources.nearby_start_webdav
+import com.arzhiva.resources.nearby_this_device_addr
+import com.arzhiva.resources.nearby_webdav_desc
+import com.arzhiva.resources.nearby_webdav_title
 
 @OptIn(ExperimentalLayoutApi::class)
 @Suppress("DEPRECATION")
@@ -103,19 +120,22 @@ internal fun NearbyWebDavCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "Share via Browser & WebDAV",
+                        text = stringResource(Res.string.nearby_webdav_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.inkPrimary
                     )
                     Text(
-                        text = "Turn on to scan the QR code in any phone browser or mount over Wi-Fi.",
+                        text = stringResource(Res.string.nearby_webdav_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
                 }
                 ArzhivaBadgeChip(
-                    text = if (state.running) "Running" else "Off",
+                    text = stringResource(
+                        if (state.running) Res.string.nearby_status_running
+                        else Res.string.nearby_status_off
+                    ),
                     tone = if (state.running) ArzhivaTone.TEAL else ArzhivaTone.NEUTRAL
                 )
             }
@@ -130,24 +150,24 @@ internal fun NearbyWebDavCard(
                         value = portInput,
                         onValueChange = { if (it.length <= 5 && it.all(Char::isDigit)) portInput = it },
                         placeholder = LocalWebDavState.DEFAULT_PORT.toString(),
-                        label = "Port",
+                        label = stringResource(Res.string.common_port),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         forceLtrInput = true,
                         modifier = Modifier.width(132.dp)
                     )
                     if (state.running) {
                         ArzhivaSecondaryButton(
-                            text = "Stop",
+                            text = stringResource(Res.string.common_stop),
                             tone = ArzhivaTone.DANGER,
                             onClick = onStop
                         )
                         ArzhivaSecondaryButton(
-                            text = "New Link",
+                            text = stringResource(Res.string.common_new_link),
                             onClick = onRegenerateToken
                         )
                     } else {
                         ArzhivaPrimaryButton(
-                            text = "Start WebDAV",
+                            text = stringResource(Res.string.nearby_start_webdav),
                             onClick = { onStart(portInput.toIntOrNull() ?: LocalWebDavState.DEFAULT_PORT) }
                         )
                     }
@@ -158,7 +178,7 @@ internal fun NearbyWebDavCard(
                         value = portInput,
                         onValueChange = { if (it.length <= 5 && it.all(Char::isDigit)) portInput = it },
                         placeholder = LocalWebDavState.DEFAULT_PORT.toString(),
-                        label = "Port (1024-65535)",
+                        label = stringResource(Res.string.nearby_port_range),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         forceLtrInput = true,
                         modifier = Modifier.fillMaxWidth()
@@ -169,20 +189,20 @@ internal fun NearbyWebDavCard(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             ArzhivaSecondaryButton(
-                                text = "Stop",
+                                text = stringResource(Res.string.common_stop),
                                 tone = ArzhivaTone.DANGER,
                                 onClick = onStop,
                                 modifier = Modifier.weight(1f)
                             )
                             ArzhivaSecondaryButton(
-                                text = "New Link",
+                                text = stringResource(Res.string.common_new_link),
                                 onClick = onRegenerateToken,
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     } else {
                         ArzhivaPrimaryButton(
-                            text = "Start WebDAV",
+                            text = stringResource(Res.string.nearby_start_webdav),
                             onClick = { onStart(portInput.toIntOrNull() ?: LocalWebDavState.DEFAULT_PORT) },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -214,7 +234,7 @@ internal fun NearbyWebDavCard(
                             ) {
                                 QrCode(
                                     content = primaryLanUrl,
-                                    contentDescription = "Wi-Fi Browser & WebDAV QR code",
+                                    contentDescription = stringResource(Res.string.nearby_qr_cd),
                                     modifier = Modifier.size(136.dp)
                                 )
                             }
@@ -233,7 +253,7 @@ internal fun NearbyWebDavCard(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "Scan with Phone Camera or Open on Wi-Fi",
+                                        text = stringResource(Res.string.nearby_scan_phone_hint),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = palette.inkPrimary
@@ -254,7 +274,7 @@ internal fun NearbyWebDavCard(
                                             modifier = Modifier.weight(1f)
                                         )
                                         ArzhivaSecondaryButton(
-                                            text = "Copy",
+                                            text = stringResource(Res.string.common_copy),
                                             icon = Icons.Filled.ContentCopy,
                                             onClick = {
                                                 clipboard.setText(AnnotatedString(lanUrl))
@@ -285,7 +305,7 @@ internal fun NearbyWebDavCard(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "Scan with Another Device or Open on Wi-Fi",
+                                    text = stringResource(Res.string.nearby_scan_other_hint),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.inkPrimary
@@ -299,7 +319,7 @@ internal fun NearbyWebDavCard(
                             ) {
                                 QrCode(
                                     content = primaryLanUrl,
-                                    contentDescription = "Wi-Fi Browser & WebDAV QR code",
+                                    contentDescription = stringResource(Res.string.nearby_qr_cd),
                                     modifier = Modifier.size(152.dp)
                                 )
                             }
@@ -318,7 +338,7 @@ internal fun NearbyWebDavCard(
                                         modifier = Modifier.weight(1f)
                                     )
                                     ArzhivaSecondaryButton(
-                                        text = "Copy",
+                                        text = stringResource(Res.string.common_copy),
                                         icon = Icons.Filled.ContentCopy,
                                         onClick = {
                                             clipboard.setText(AnnotatedString(lanUrl))
@@ -346,7 +366,7 @@ internal fun NearbyWebDavCard(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "This Device Address",
+                                text = stringResource(Res.string.nearby_this_device_addr),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.inkTertiary
                             )
@@ -363,7 +383,7 @@ internal fun NearbyWebDavCard(
                             ) {
                                 if (isDesktop) {
                                     ArzhivaSecondaryButton(
-                                        text = "Open in File Manager",
+                                        text = stringResource(Res.string.nearby_open_file_manager),
                                         icon = Icons.Filled.FolderOpen,
                                         tone = ArzhivaTone.TEAL,
                                         onClick = {
@@ -373,7 +393,7 @@ internal fun NearbyWebDavCard(
                                     )
                                 }
                                 ArzhivaSecondaryButton(
-                                    text = "Copy",
+                                    text = stringResource(Res.string.common_copy),
                                     icon = Icons.Filled.ContentCopy,
                                     onClick = {
                                         clipboard.setText(AnnotatedString(url))

@@ -122,6 +122,11 @@ import com.arzhiva.resources.onboarding_telegram_blocked
 import com.arzhiva.resources.onboarding_two_step_verification
 import com.arzhiva.resources.onboarding_verify
 import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_retry
+import com.arzhiva.resources.onb_cloud_password
+import com.arzhiva.resources.onb_conn_error
+import com.arzhiva.resources.onb_paste_code
+import com.arzhiva.resources.onb_verification_code
 
 @Composable
 internal fun QrStep(
@@ -193,11 +198,11 @@ internal fun QrStep(
         Spacer(Modifier.height(12.dp))
         if (error != null) {
             ArzhivaInlineBanner(
-                title = "Connection error",
+                title = stringResource(Res.string.onb_conn_error),
                 subtitle = error.resolve(),
                 icon = Icons.Filled.Shield,
                 tone = ArzhivaTone.DANGER,
-                actionLabel = "Retry",
+                actionLabel = stringResource(Res.string.common_retry),
                 onAction = onRefreshIfNeeded
             )
         } else {
@@ -504,7 +509,7 @@ internal fun EmailCodeStep(working: Boolean, error: UiText?, emailPattern: Strin
                 val filtered = input.filter(Char::isDigit).let { if (codeLength != null) it.take(codeLength) else it }
                 code = filtered
             },
-            placeholder = "Verification code",
+            placeholder = stringResource(Res.string.onb_verification_code),
             label = stringResource(Res.string.onboarding_code),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             forceLtrInput = true,
@@ -518,7 +523,7 @@ internal fun EmailCodeStep(working: Boolean, error: UiText?, emailPattern: Strin
                     },
                     modifier = Modifier.size(32.dp)
                 ) {
-                    Icon(Icons.Filled.ContentPaste, contentDescription = "Paste code", tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.ContentPaste, contentDescription = stringResource(Res.string.onb_paste_code), tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
                 }
             }
         )
@@ -590,7 +595,7 @@ internal fun CodeStep(
                     },
                     modifier = Modifier.size(32.dp)
                 ) {
-                    Icon(Icons.Filled.ContentPaste, contentDescription = "Paste code", tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.ContentPaste, contentDescription = stringResource(Res.string.onb_paste_code), tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
                 }
             }
         )
@@ -627,7 +632,7 @@ internal fun PasswordStep(working: Boolean, error: UiText?, hint: String?, onSub
         ArzhivaGlassTextField(
             value = password,
             onValueChange = { password = it },
-            placeholder = "Cloud password",
+            placeholder = stringResource(Res.string.onb_cloud_password),
             label = stringResource(Res.string.onboarding_password),
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

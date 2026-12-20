@@ -1,5 +1,6 @@
 package com.arzhiva.presentation.home
 
+import com.arzhiva.presentation.common.CloudStorageUsage
 import com.arzhiva.presentation.permissions.AppPermission
 import com.arzhiva.core.telegram.TelegramConnectionState
 import com.arzhiva.domain.model.BackupHold
@@ -8,7 +9,21 @@ import com.arzhiva.domain.model.DriveChannel
 import com.arzhiva.domain.model.DriveFile
 import com.arzhiva.domain.model.DriveFolder
 import com.arzhiva.domain.model.StorageSlice
+import com.arzhiva.domain.storage.StorageProviderType
 import com.arzhiva.domain.storage.StorageSource
+
+data class DeviceStorageInfo(
+    val freeBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val downloadsCount: Int = 0,
+    val downloadsBytes: Long = 0L
+) {
+    val usedBytes: Long
+        get() = (totalBytes - freeBytes).coerceAtLeast(0L)
+
+    val usedFraction: Float
+        get() = if (totalBytes > 0L) (usedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+}
 
 data class HomeUiState(
     val loading: Boolean = true,
@@ -38,5 +53,21 @@ data class HomeUiState(
     val autoBackupEnabled: Boolean = false,
     val lastBackupAt: Long? = null,
     val sources: List<StorageSource> = emptyList(),
-    val isTelegramConfigured: Boolean = false
-)
+    val deviceStorage: DeviceStorageInfo? = null,
+    val isTelegramConfigured: Boolean = false,
+    val hasSupportedDevelopment: Boolean = false,
+    val cloudQuotas: Map<String, CloudStorageUsage> = emptyMap()
+) {
+    val connectedClouds: List<StorageSource>
+        get() = sources.filter { source ->
+            source.type != StorageProviderType.LOCAL &&
+                (source.type != StorageProviderType.TELEGRAM || isTelegramConfigured)
+        }
+
+    val hasConnectedCloud: Boolean
+        get() = connectedClouds.isNotEmpty() || isTelegramConfigured
+
+    val totalKnownCloudUsedBytes: Long
+        get() = (if (isTelegramConfigured) remoteBytes else 0L) +
+            cloudQuotas.values.sumOf { it.usedBytes }
+}

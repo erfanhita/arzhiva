@@ -7,15 +7,20 @@ import com.arzhiva.core.crypto.WrappedKeyRepository
 import com.arzhiva.core.pairing.DevicePairingCodec
 import com.arzhiva.core.pairing.LanPairingService
 import com.arzhiva.core.telegram.TelegramCredentials
+import com.arzhiva.domain.downloader.MediaDownloaderEngine
 import com.arzhiva.domain.pairing.DevicePairingHostSession
 import com.arzhiva.domain.pairing.DevicePairingImportResult
 import com.arzhiva.domain.pairing.DevicePairingPayload
 import com.arzhiva.domain.pairing.DevicePairingReceiveSession
 import com.arzhiva.domain.pairing.DeviceSyncRepository
 import com.arzhiva.domain.pairing.DiscoveredPairingHost
+import com.arzhiva.domain.pairing.SyncedCloudSourcePayload
 import com.arzhiva.domain.pairing.SyncedDeviceRecord
 import com.arzhiva.domain.repository.SettingsRepository
+import com.arzhiva.domain.repository.StorageSourceRepository
 import com.arzhiva.domain.repository.TelegramAuthRepository
+import com.arzhiva.domain.storage.StorageProviderType
+import com.arzhiva.domain.storage.StorageSource
 import com.arzhiva.domain.sync.SyncConflictPolicy
 import java.net.InetAddress
 import java.util.Base64
@@ -37,8 +42,10 @@ class DeviceSyncRepositoryImpl(
     private val settingsRepository: SettingsRepository,
     private val wrappedKeyRepository: WrappedKeyRepository,
     private val telegramAuthRepository: TelegramAuthRepository,
+    private val storageSourceRepository: StorageSourceRepository,
     private val pairingCodec: DevicePairingCodec,
-    private val lanPairingService: LanPairingService
+    private val lanPairingService: LanPairingService,
+    private val downloaderEngine: MediaDownloaderEngine? = null
 ) : DeviceSyncRepository {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -75,9 +82,26 @@ class DeviceSyncRepositoryImpl(
         pin: String
     ): AppResult<PreparedToken> {
         val credentials = settingsRepository.getTelegramCredentials()
-            ?: return AppResult.Failure(
-                AppError.UnsupportedOperation("Sign in with your Telegram API keys before pairing another device.")
+        val cloudPayloads = storageSourceRepository.getSources()
+            .filter { it.type != StorageProviderType.LOCAL && it.type != StorageProviderType.TELEGRAM }
+            .map { src ->
+                SyncedCloudSourcePayload(
+                    id = src.id,
+                    type = src.type.name,
+                    displayName = src.displayName,
+                    rootPath = src.rootPath,
+                    endpoint = src.endpoint,
+                    isEnabled = src.isEnabled,
+                    isDefault = src.isDefault,
+                    secretJson = storageSourceRepository.getDecryptedSecret(src)
+                )
+            }
+        val ytCookies = downloaderEngine?.readYouTubeCookies()?.takeIf { it.isNotBlank() }
+        if (credentials == null && cloudPayloads.isEmpty() && ytCookies == null) {
+            return AppResult.Failure(
+                AppError.UnsupportedOperation("Connect at least one cloud account before pairing another device.")
             )
+        }
         val prefs = settingsRepository.preferences.first()
         val contentKey = wrappedKeyRepository.get(CryptoKeys.CONTENT)
         val encodedKey = if (includeEncryptionKey && contentKey != null) {
@@ -86,15 +110,19 @@ class DeviceSyncRepositoryImpl(
 
         val deviceName = localDeviceLabel()
         val payload = DevicePairingPayload(
+            version = 2,
             sourceDeviceName = deviceName,
-            apiId = credentials.apiId,
-            apiHash = credentials.apiHash,
+            apiId = credentials?.apiId ?: 0,
+            apiHash = credentials?.apiHash.orEmpty(),
             activeStorageChatId = prefs.storageChatId,
             contentKeyBase64 = encodedKey,
             conflictPolicy = prefs.syncConflictPolicy.name,
+            cloudSources = cloudPayloads,
+            youtubeCookiesNetscape = ytCookies,
             createdAtEpochMs = System.currentTimeMillis()
         )
-        val token = pairingCodec.encode(payload, pin.trim().toCharArray())
+        val normalizedPin = DevicePairingCodec.normalizePin(pin)
+        val token = pairingCodec.encode(payload, normalizedPin.toCharArray())
         return AppResult.Success(
             PreparedToken(
                 deviceName = deviceName,
@@ -217,14 +245,15 @@ class DeviceSyncRepositoryImpl(
         pin: String,
         includeEncryptionKey: Boolean
     ): AppResult<String> {
-        val prepared = when (val res = buildEncryptedToken(includeEncryptionKey, pin)) {
+        val normalizedPin = DevicePairingCodec.normalizePin(pin)
+        val prepared = when (val res = buildEncryptedToken(includeEncryptionKey, normalizedPin)) {
             is AppResult.Success -> res.value
             is AppResult.Failure -> return res
         }
         val pushed = lanPairingService.pushTokenToReceiver(
             address = address,
             port = port,
-            pin = pin,
+            pin = normalizedPin,
             encryptedToken = prepared.token,
             clientDeviceName = prepared.deviceName
         )
@@ -274,23 +303,25 @@ class DeviceSyncRepositoryImpl(
         port: Int,
         pin: String
     ): AppResult<DevicePairingImportResult> {
+        val normalizedPin = DevicePairingCodec.normalizePin(pin)
         val fetched = lanPairingService.fetchTokenFromHost(
             address = address,
             port = port,
-            pin = pin,
+            pin = normalizedPin,
             clientDeviceName = localDeviceLabel()
         )
         val token = fetched.getOrElse { err ->
             return AppResult.Failure(AppError.UnsupportedOperation(err.message ?: "Failed to connect to peer device"))
         }
-        return importFromToken(token, pin)
+        return importFromToken(token, normalizedPin)
     }
 
     override suspend fun importFromToken(
         token: String,
         pin: String
     ): AppResult<DevicePairingImportResult> {
-        val payload = pairingCodec.decode(token, pin.trim().toCharArray())
+        val normalizedPin = DevicePairingCodec.normalizePin(pin)
+        val payload = pairingCodec.decode(token, normalizedPin.toCharArray())
             ?: return AppResult.Failure(
                 AppError.UnsupportedOperation("Invalid sync code or wrong 6-digit PIN.")
             )
@@ -315,11 +346,37 @@ class DeviceSyncRepositoryImpl(
                 keyBackupCreated = if (importedKey) true else prefs.keyBackupCreated
             )
         }
-        val configured = telegramAuthRepository.configure(
-            TelegramCredentials(apiId = payload.apiId, apiHash = payload.apiHash)
-        )
-        if (configured is AppResult.Failure) {
-            return configured
+        val hasTelegram = payload.apiId > 0 && payload.apiHash.isNotBlank()
+        if (hasTelegram) {
+            val configured = telegramAuthRepository.configure(
+                TelegramCredentials(apiId = payload.apiId, apiHash = payload.apiHash)
+            )
+            if (configured is AppResult.Failure) {
+                return configured
+            }
+        }
+        val importedCloudNames = mutableListOf<String>()
+        for (cloud in payload.cloudSources) {
+            val type = StorageProviderType.fromIdOrName(cloud.type) ?: continue
+            if (type == StorageProviderType.LOCAL || type == StorageProviderType.TELEGRAM) continue
+            val src = StorageSource(
+                id = cloud.id,
+                type = type,
+                displayName = cloud.displayName,
+                rootPath = cloud.rootPath,
+                endpoint = cloud.endpoint,
+                isEnabled = cloud.isEnabled,
+                isDefault = false
+            )
+            val saved = storageSourceRepository.addOrUpdateSource(src, cloud.secretJson)
+            if (saved is AppResult.Success) {
+                importedCloudNames += saved.value.displayName
+            }
+        }
+        val ytSaved = if (!payload.youtubeCookiesNetscape.isNullOrBlank()) {
+            downloaderEngine?.saveYouTubeCookies(payload.youtubeCookiesNetscape) is AppResult.Success
+        } else {
+            false
         }
         recordSyncedDevice(
             deviceName = payload.sourceDeviceName,
@@ -331,7 +388,11 @@ class DeviceSyncRepositoryImpl(
                 sourceDeviceName = payload.sourceDeviceName,
                 importedEncryptionKey = importedKey,
                 syncedVaultChatId = payload.activeStorageChatId,
-                requiresTelegramSignIn = true
+                requiresTelegramSignIn = hasTelegram,
+                importedTelegramCredentials = hasTelegram,
+                importedCloudCount = importedCloudNames.size,
+                importedCloudNames = importedCloudNames,
+                importedYouTubeSession = ytSaved
             )
         )
     }

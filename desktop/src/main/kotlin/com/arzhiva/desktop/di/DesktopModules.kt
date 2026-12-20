@@ -44,6 +44,7 @@ import com.arzhiva.core.transfer.DamagedUploadNotifier
 import com.arzhiva.core.transfer.MaintenanceScheduler
 import com.arzhiva.core.transfer.TransferErrorMessages
 import com.arzhiva.core.transfer.TransferScheduler
+import com.arzhiva.core.update.AnnouncementChecker
 import com.arzhiva.core.update.UpdateChecker
 import com.arzhiva.data.local.database.ALL_MIGRATIONS
 import com.arzhiva.data.local.database.TeleDriveDatabase
@@ -53,6 +54,8 @@ import com.arzhiva.desktop.DesktopPlatformCapabilities
 import com.arzhiva.desktop.crypto.DpapiCredentialCipher
 import com.arzhiva.desktop.crypto.LocalKeyCredentialCipher
 import com.arzhiva.desktop.data.DesktopLocalDataWiper
+import com.arzhiva.desktop.downloader.DesktopMediaDownloadScheduler
+import com.arzhiva.desktop.downloader.DesktopMediaDownloaderEngine
 import com.arzhiva.desktop.files.DesktopDownloadWriter
 import com.arzhiva.desktop.files.DesktopFileImporter
 import com.arzhiva.desktop.files.DesktopLocalCopyDeleter
@@ -83,7 +86,11 @@ import com.arzhiva.desktop.transfer.DesktopMaintenanceScheduler
 import com.arzhiva.desktop.transfer.DesktopTransferErrorMessages
 import com.arzhiva.desktop.transfer.DesktopTransferScheduler
 import com.arzhiva.desktop.tray.DesktopBackgroundPolicy
+import com.arzhiva.desktop.telegram.DesktopEnvCredentialsProvider
+import com.arzhiva.domain.downloader.MediaDownloadScheduler
+import com.arzhiva.domain.downloader.MediaDownloaderEngine
 import com.arzhiva.domain.repository.LocalDataWiper
+import com.arzhiva.domain.storage.GoogleDriveOAuthClientConfig
 import com.arzhiva.presentation.di.sharedUiModule
 import com.arzhiva.presentation.platform.system.PlatformCapabilities
 import com.arzhiva.presentation.platform.system.StandardFolderPaths
@@ -124,6 +131,12 @@ val desktopModule = module {
             currentVersionCode = BuildInfo.VERSION_CODE
         )
     }
+    single {
+        AnnouncementChecker(
+            currentVersion = BuildInfo.VERSION,
+            storeChannel = "desktop"
+        )
+    }
     singleOf(::DesktopPermissionChecker) bind PermissionChecker::class
     singleOf(::DesktopStandardFolderPaths) bind StandardFolderPaths::class
     singleOf(::DesktopPlatformCapabilities) bind PlatformCapabilities::class
@@ -156,7 +169,12 @@ val desktopModule = module {
     singleOf(::DesktopBackgroundPolicy)
     singleOf(::DesktopLocalDataWiper) bind LocalDataWiper::class
     singleOf(::DesktopPublishScheduler) bind PublishScheduler::class
+    singleOf(::DesktopMediaDownloaderEngine) bind MediaDownloaderEngine::class
+    singleOf(::DesktopMediaDownloadScheduler) bind MediaDownloadScheduler::class
     single<TelegramEnvCredentialsProvider> { TelegramEnvCredentialsProvider.Empty }
+    single<GoogleDriveOAuthClientConfig> {
+        DesktopEnvCredentialsProvider(get()).loadGoogleDriveClientConfig()
+    }
     single<TelegramClient> {
         DesktopTelegramClient(get(), get(), get(), BuildInfo.VERSION)
     }

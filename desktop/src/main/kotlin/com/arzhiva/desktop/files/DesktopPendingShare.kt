@@ -18,6 +18,9 @@ class DesktopPendingShare : PendingShare {
     private val _pairingCode = MutableStateFlow<String?>(null)
     override val pairingCode: StateFlow<String?> = _pairingCode.asStateFlow()
 
+    private val _mediaUrl = MutableStateFlow<String?>(null)
+    override val mediaUrl: StateFlow<String?> = _mediaUrl.asStateFlow()
+
     override fun offer(incoming: List<String>) {
         if (incoming.isEmpty()) return
         _uris.update { incoming }
@@ -38,4 +41,11 @@ class DesktopPendingShare : PendingShare {
     }
 
     override fun clearPairingCode() = _pairingCode.update { null }
+
+    override fun offerMediaUrl(incoming: String?) {
+        if (incoming.isNullOrBlank()) return
+        _mediaUrl.update { incoming.trim() }
+    }
+
+    override fun clearMediaUrl() = _mediaUrl.update { null }
 }

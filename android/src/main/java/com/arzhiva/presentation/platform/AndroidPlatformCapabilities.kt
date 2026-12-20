@@ -3,6 +3,7 @@ package com.arzhiva.presentation.platform
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import com.arzhiva.BuildConfig
 import com.arzhiva.presentation.platform.system.PlatformCapabilities
 
 class AndroidPlatformCapabilities(context: Context) : PlatformCapabilities {
@@ -28,4 +29,8 @@ class AndroidPlatformCapabilities(context: Context) : PlatformCapabilities {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 
     override val supportsPullToRefresh: Boolean = !usesRemoteControl
+
+    override val isIranStoreBuild: Boolean = BuildConfig.IS_IRAN_STORE
+
+    override val storeChannel: String = BuildConfig.STORE_CHANNEL
 }

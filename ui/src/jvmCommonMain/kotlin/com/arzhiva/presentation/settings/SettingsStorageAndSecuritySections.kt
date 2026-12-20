@@ -80,6 +80,24 @@ import com.arzhiva.resources.settings_turn_off_app_lock
 import com.arzhiva.resources.settings_unlock_files_encrypted_earlier
 import com.arzhiva.resources.settings_uploads_stay_unencrypted_set
 import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_manage
+import com.arzhiva.resources.set_cloud_backup
+import com.arzhiva.resources.set_delete_cloud_key
+import com.arzhiva.resources.set_delete_cloud_key_confirm
+import com.arzhiva.resources.set_delete_cloud_key_desc
+import com.arzhiva.resources.set_delete_cloud_key_title
+import com.arzhiva.resources.set_delete_local_step1_confirm
+import com.arzhiva.resources.set_delete_local_step1_title
+import com.arzhiva.resources.set_delete_local_step2_confirm
+import com.arzhiva.resources.set_delete_local_step2_title
+import com.arzhiva.resources.set_device_key
+import com.arzhiva.resources.set_enc_checking
+import com.arzhiva.resources.set_enc_status
+import com.arzhiva.resources.set_locked_files
+import com.arzhiva.resources.set_locked_files_hint
+import com.arzhiva.resources.set_manage_locked_files
+import com.arzhiva.resources.set_replace_reset_key
+import com.arzhiva.resources.set_replace_reset_key_desc
 
 @Composable
 internal fun StorageSection(
@@ -127,9 +145,9 @@ internal fun StorageSection(
 
     if (deleteAfterUploadStep == 1) {
         ConfirmDialog(
-            title = "Delete local files after backup? (1/2)",
+            title = stringResource(Res.string.set_delete_local_step1_title),
             message = "Once a file is backed up and verified in your Telegram drive, its local copy on this device will be removed to save space. Files pinned for offline access are never removed.",
-            confirmLabel = "I understand, continue",
+            confirmLabel = stringResource(Res.string.set_delete_local_step1_confirm),
             destructive = true,
             onConfirm = { deleteAfterUploadStep = 2 },
             onDismiss = { deleteAfterUploadStep = 0 }
@@ -138,9 +156,9 @@ internal fun StorageSection(
 
     if (deleteAfterUploadStep == 2) {
         ConfirmDialog(
-            title = "Confirm automatic deletion (2/2)",
+            title = stringResource(Res.string.set_delete_local_step2_title),
             message = "Are you sure you want to enable automatic deletion of backed-up files from this device? Only enable this if you intentionally want local copies removed after upload.",
-            confirmLabel = "Enable auto-delete",
+            confirmLabel = stringResource(Res.string.set_delete_local_step2_confirm),
             destructive = true,
             onConfirm = {
                 deleteAfterUploadStep = 0
@@ -341,9 +359,9 @@ internal fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewMode
     }
     if (confirmDeleteBackup) {
         ConfirmDialog(
-            title = "Delete cloud key backup?",
+            title = stringResource(Res.string.set_delete_cloud_key_title),
             message = "Removes the encrypted key backup file from your Telegram drive. Your key stays on this device, but you will not be able to restore it on another device until you save a new backup.",
-            confirmLabel = "Delete backup",
+            confirmLabel = stringResource(Res.string.set_delete_cloud_key_confirm),
             destructive = true,
             onConfirm = {
                 confirmDeleteBackup = false
@@ -356,10 +374,10 @@ internal fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewMode
     if (lockedCount > 0) {
         ArzhivaInlineBanner(
             title = if (lockedCount == 1) "1 locked encrypted file found" else "$lockedCount locked encrypted files found",
-            subtitle = "Restore your previous encryption key to unlock it, or open Manage to delete unreadable files from Telegram.",
+            subtitle = stringResource(Res.string.set_locked_files_hint),
             icon = Icons.Filled.Warning,
             tone = ArzhivaTone.AMBER,
-            actionLabel = "Manage",
+            actionLabel = stringResource(Res.string.common_manage),
             onAction = {
                 viewModel.loadLockedFiles()
                 showLockedFilesDialog = true
@@ -496,7 +514,7 @@ internal fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewMode
         }
         add {
             SettingsClickRow(
-                title = "Manage locked encrypted files",
+                title = stringResource(Res.string.set_manage_locked_files),
                 subtitle = when {
                     lockedCount > 0 -> {
                         val sizePart = (encryptionStatus?.lockedTotalBytes ?: 0L)
@@ -517,15 +535,15 @@ internal fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewMode
         }
         add {
             SettingsClickRow(
-                title = "Replace or reset encryption key",
-                subtitle = "Generate a new key and passphrase, or clear encryption and start fresh",
+                title = stringResource(Res.string.set_replace_reset_key),
+                subtitle = stringResource(Res.string.set_replace_reset_key_desc),
                 onClick = { showResetKeyDialog = true }
             )
         }
         add(visible = hasCloudBackup) {
             SettingsClickRow(
-                title = "Delete cloud key backup",
-                subtitle = "Remove the recovery backup file stored in your Telegram drive",
+                title = stringResource(Res.string.set_delete_cloud_key),
+                subtitle = stringResource(Res.string.set_delete_cloud_key_desc),
                 titleColor = palette.statusDanger,
                 onClick = { confirmDeleteBackup = true }
             )
@@ -567,24 +585,24 @@ private fun EncryptionStatusCard(
                 .padding(16.dp)
         ) {
             Text(
-                text = "Encryption status",
+                text = stringResource(Res.string.set_enc_status),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = palette.inkPrimary
             )
             if (loading) {
                 Text(
-                    text = "Checking encryption key and locked files...",
+                    text = stringResource(Res.string.set_enc_checking),
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.inkSecondary
                 )
             } else {
                 StatusLine(
-                    label = "Device key",
+                    label = stringResource(Res.string.set_device_key),
                     value = if (hasLocalKey) "Active on this device" else "Not loaded",
                     valueColor = if (hasLocalKey) palette.accentPrimary else palette.inkSecondary
                 )
                 StatusLine(
-                    label = "Cloud backup",
+                    label = stringResource(Res.string.set_cloud_backup),
                     value = when {
                         hasCloudBackup && !backupHint.isNullOrBlank() -> "Saved (Hint: $backupHint)"
                         hasCloudBackup -> "Saved in Telegram"
@@ -593,7 +611,7 @@ private fun EncryptionStatusCard(
                     valueColor = if (hasCloudBackup) palette.accentPrimary else palette.inkSecondary
                 )
                 StatusLine(
-                    label = "Locked files",
+                    label = stringResource(Res.string.set_locked_files),
                     value = if (lockedCount == 0) {
                         "None"
                     } else {

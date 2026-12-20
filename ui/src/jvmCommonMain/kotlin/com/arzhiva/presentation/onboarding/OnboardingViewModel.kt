@@ -63,6 +63,7 @@ class OnboardingViewModel(
 
     private fun onAuthStateChanged(state: TelegramAuthState) {
         var autoRequestQr = false
+        var shouldFinish = false
         _uiState.update { current ->
             when (state) {
                 // Falling back from a QR wait means the token expired; re-request automatically if still in QR mode.
@@ -163,16 +164,8 @@ class OnboardingViewModel(
                             OnboardingStep.API_CREDENTIALS
                         )
                     ) {
-                        if (!platformCapabilities.requiresPermissions) {
-                            viewModelScope.launch { loadExistingDrives() }
-                            current.copy(working = true, error = null)
-                        } else {
-                            current.copy(
-                                step = OnboardingStep.PERMISSIONS,
-                                working = false,
-                                error = null
-                            )
-                        }
+                        shouldFinish = true
+                        current.copy(working = true, error = null)
                     } else current
 
                 else -> current
@@ -181,11 +174,20 @@ class OnboardingViewModel(
         if (autoRequestQr) {
             runAction { telegramAuthRepository.requestQrCodeAuthentication() }
         }
+        if (shouldFinish) {
+            finishSetup()
+        }
     }
 
     fun goBack(): Boolean {
         val current = _uiState.value
-        if (!current.canGoBack) return false
+        if (!current.canGoBack ||
+            current.finishing ||
+            current.step == OnboardingStep.DONE ||
+            telegramAuthRepository.authState.value is TelegramAuthState.Ready
+        ) {
+            return false
+        }
         when (current.step) {
             OnboardingStep.API_CREDENTIALS -> {
                 _uiState.update { it.copy(step = OnboardingStep.WELCOME, working = false, error = null) }
@@ -230,6 +232,12 @@ class OnboardingViewModel(
     }
 
     fun start() {
+        if (telegramAuthRepository.authState.value is TelegramAuthState.Ready) {
+            if (!_uiState.value.finishing && _uiState.value.step != OnboardingStep.DONE) {
+                finishSetup()
+            }
+            return
+        }
         val hasEnv = telegramAuthRepository.hasEnvCredentials()
         if (hasEnv) {
             val currentAuth = telegramAuthRepository.authState.value
@@ -466,6 +474,7 @@ class OnboardingViewModel(
      * if TDLib is currently in QR scan state.
      */
     fun cancelQrLogin() {
+        if (_uiState.value.finishing || telegramAuthRepository.authState.value is TelegramAuthState.Ready) return
         val needsRestart = telegramAuthRepository.authState.value is TelegramAuthState.WaitingForQrScan
         _uiState.update { it.copy(qrMode = false, qrLink = null, working = false, error = null) }
         if (needsRestart) {
@@ -657,6 +666,17 @@ class OnboardingViewModel(
         val state = _uiState.value
         _uiState.update { it.copy(finishing = true) }
         viewModelScope.launch {
+            val currentPrefs = settingsRepository.preferences.first()
+            if (currentPrefs.storageChatId == null) {
+                val refreshed = channelRepository.refresh()
+                val existing = refreshed.getOrNull().orEmpty()
+                val targetChatId = existing.firstOrNull { it.isActive }?.chatId
+                    ?: existing.firstOrNull()?.chatId
+                    ?: (channelRepository.create(DEFAULT_DRIVE_LABEL) as? AppResult.Success)?.value?.chatId
+                if (targetChatId != null) {
+                    channelRepository.switchTo(targetChatId)
+                }
+            }
             val folders = buildSet {
                 if (state.backupDcim) standardFolderPaths.camera?.let(::add)
                 if (state.backupPictures) standardFolderPaths.pictures?.let(::add)

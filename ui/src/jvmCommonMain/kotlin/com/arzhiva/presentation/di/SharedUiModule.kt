@@ -3,6 +3,7 @@ package com.arzhiva.presentation.di
 import com.arzhiva.presentation.AppViewModel
 import com.arzhiva.presentation.channels.ChannelsViewModel
 import com.arzhiva.presentation.collection.CollectionViewModel
+import com.arzhiva.presentation.downloader.DownloaderViewModel
 import com.arzhiva.presentation.files.FileClipboard
 import com.arzhiva.presentation.files.FilesViewModel
 import com.arzhiva.presentation.home.HomeViewModel
@@ -50,4 +51,5 @@ val sharedUiModule = module {
     viewModelOf(::ExclusionsViewModel)
     viewModelOf(::TransfersViewModel)
     viewModelOf(::TrashViewModel)
+    viewModelOf(::DownloaderViewModel)
 }

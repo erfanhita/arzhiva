@@ -28,12 +28,85 @@ class MediaStoreDownloadWriter(
         mimeType: String,
         folderPath: String?,
         body: (OutputStream) -> Unit
-    ): String? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    ): String? = write(fileName, mimeType, folderPath, replaceExisting = false, body = body)
+
+    override fun write(
+        fileName: String,
+        mimeType: String,
+        folderPath: String?,
+        replaceExisting: Boolean,
+        body: (OutputStream) -> Unit
+    ): String? {
+        if (replaceExisting) {
+            deleteExisting(fileName = fileName, folderPath = folderPath)
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             writeThroughMediaStore(fileName, mimeType, folderPath, body)
         } else {
             writeDirectly(fileName, folderPath, body)
         }
+    }
+
+    override fun findExistingPath(fileName: String, folderPath: String?): String? = runCatching {
+        val clean = FileNameUtils.sanitize(fileName)
+        if (clean.isBlank()) return@runCatching null
+        val directFile = File(directoryFor(folderPath), clean)
+        if (directFile.exists() && directFile.isFile) {
+            return@runCatching directFile.absolutePath
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val rel = relativePath(folderPath).trimEnd('/') + "/"
+            val sel = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+            resolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATA),
+                sel,
+                arrayOf(clean, rel),
+                null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val dataIdx = c.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    val dataPath = if (dataIdx >= 0) c.getString(dataIdx) else null
+                    return@runCatching dataPath?.takeIf { File(it).exists() }
+                        ?: android.content.ContentUris.withAppendedId(collection, c.getLong(0)).toString()
+                }
+            }
+        }
+        null
+    }.getOrNull()
+
+    override fun deleteExisting(localPath: String?, fileName: String?, folderPath: String?): Boolean {
+        var deleted = false
+        if (!localPath.isNullOrBlank()) {
+            if (localPath.startsWith("content://")) {
+                runCatching {
+                    val count = context.contentResolver.delete(android.net.Uri.parse(localPath), null, null)
+                    if (count > 0) deleted = true
+                }
+            } else {
+                val f = File(localPath)
+                if (f.exists() && f.delete()) deleted = true
+            }
+        }
+        if (!fileName.isNullOrBlank()) {
+            val clean = FileNameUtils.sanitize(fileName)
+            val directFile = File(directoryFor(folderPath), clean)
+            if (directFile.exists() && directFile.delete()) deleted = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching {
+                    val resolver = context.contentResolver
+                    val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    val rel = relativePath(folderPath).trimEnd('/') + "/"
+                    val sel = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+                    val count = resolver.delete(collection, sel, arrayOf(clean, rel))
+                    if (count > 0) deleted = true
+                }
+            }
+        }
+        return deleted
+    }
 
     override fun openPartial(
         fileName: String,

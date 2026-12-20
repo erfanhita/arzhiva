@@ -17,6 +17,7 @@ import com.arzhiva.presentation.designsystem.ArzhivaSkeletonList
 import com.arzhiva.resources.Res
 import com.arzhiva.resources.common_retry
 import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_something_went_wrong
 
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) {
@@ -72,7 +73,7 @@ fun ErrorState(
         contentAlignment = Alignment.Center
     ) {
         ArzhivaErrorState(
-            title = "Something went wrong",
+            title = stringResource(Res.string.common_something_went_wrong),
             message = message,
             retryLabel = stringResource(Res.string.common_retry),
             onRetry = onRetry ?: {},

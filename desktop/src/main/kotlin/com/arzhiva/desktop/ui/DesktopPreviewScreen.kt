@@ -767,7 +767,7 @@ private fun PreviewPane(
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             ) {
-                if (MimeTypes.isMarkdown(file.mimeType)) {
+                if (MimeTypes.isMarkdown(file.mimeType, file.name)) {
                     MarkdownText(
                         text = current.text,
                         onOpenUrl = { url -> urlOpener.open(url) }

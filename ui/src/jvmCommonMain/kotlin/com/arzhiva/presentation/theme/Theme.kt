@@ -11,11 +11,13 @@ import com.arzhiva.presentation.designsystem.ArzhivaLightPalette
 fun ArzhivaTheme(
     darkTheme: Boolean = systemDarkTheme(),
     dynamicColor: Boolean = false,
+    isPersian: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = platformColorScheme(darkTheme, dynamicColor)
         ?: if (darkTheme) ArzhivaDarkColorScheme else ArzhivaLightColorScheme
     val arzhivaPalette = if (darkTheme) ArzhivaDarkPalette else ArzhivaLightPalette
+    val typography = rememberArzhivaTypography(isPersian = isPersian)
 
     PlatformThemeSideEffects(darkTheme)
 
@@ -24,7 +26,7 @@ fun ArzhivaTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = ArzhivaTypography,
+            typography = typography,
             shapes = ArzhivaShapes,
             content = content
         )

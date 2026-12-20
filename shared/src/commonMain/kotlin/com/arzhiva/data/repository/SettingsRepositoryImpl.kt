@@ -8,6 +8,7 @@ import kotlin.io.encoding.Base64
 import com.arzhiva.core.telegram.TelegramCredentials
 import com.arzhiva.data.local.preferences.PreferenceKeys
 import com.arzhiva.domain.model.AppLanguage
+import com.arzhiva.domain.model.DefaultAppLanguage
 import com.arzhiva.domain.model.FileSortField
 import com.arzhiva.domain.model.UserPreferences
 import com.arzhiva.domain.pairing.SyncedDeviceRecord
@@ -20,7 +21,8 @@ import kotlinx.serialization.json.Json
 
 class SettingsRepositoryImpl(
     private val dataStore: DataStore<Preferences>,
-    private val credentialCipher: CredentialCipher
+    private val credentialCipher: CredentialCipher,
+    private val defaultAppLanguage: DefaultAppLanguage = DefaultAppLanguage(AppLanguage.ENGLISH)
 ) : SettingsRepository {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -109,7 +111,8 @@ class SettingsRepositoryImpl(
             keyBackupCreated = this[PreferenceKeys.KEY_BACKUP_CREATED]
                 ?: defaults.keyBackupCreated,
             theme = enumOrDefault(this[PreferenceKeys.THEME], defaults.theme),
-            language = AppLanguage.fromCode(this[PreferenceKeys.LANGUAGE]),
+            language = this[PreferenceKeys.LANGUAGE]?.let { AppLanguage.fromCode(it) }
+                ?: defaultAppLanguage.language,
             dynamicColor = this[PreferenceKeys.DYNAMIC_COLOR] ?: defaults.dynamicColor,
             viewMode = enumOrDefault(this[PreferenceKeys.VIEW_MODE], defaults.viewMode),
             galleryViewMode = enumOrDefault(
@@ -181,7 +184,23 @@ class SettingsRepositoryImpl(
             preferredSyncChatId = this[PreferenceKeys.PREFERRED_SYNC_CHAT_ID],
             syncedDevices = decodeSyncedDevices(this[PreferenceKeys.SYNCED_DEVICES_JSON]),
             hideFreeSpaceBanner = this[PreferenceKeys.HIDE_FREE_SPACE_BANNER]
-                ?: defaults.hideFreeSpaceBanner
+                ?: defaults.hideFreeSpaceBanner,
+            dlConnectionsPerFile = (this[PreferenceKeys.DL_CONNECTIONS_PER_FILE]
+                ?: defaults.dlConnectionsPerFile).coerceIn(1, 16),
+            dlMaxConcurrent = (this[PreferenceKeys.DL_MAX_CONCURRENT]
+                ?: defaults.dlMaxConcurrent).coerceIn(1, 4),
+            dlSpeedLimitKbps = (this[PreferenceKeys.DL_SPEED_LIMIT_KBPS]
+                ?: defaults.dlSpeedLimitKbps).coerceAtLeast(0),
+            dlWifiOnly = this[PreferenceKeys.DL_WIFI_ONLY] ?: defaults.dlWifiOnly,
+            dlAutoCategorize = this[PreferenceKeys.DL_AUTO_CATEGORIZE] ?: defaults.dlAutoCategorize,
+            hasSupportedDevelopment = this[PreferenceKeys.HAS_SUPPORTED_DEVELOPMENT]
+                ?: defaults.hasSupportedDevelopment,
+            lastAnnouncementCheckAt = this[PreferenceKeys.LAST_ANNOUNCEMENT_CHECK_AT]
+                ?: defaults.lastAnnouncementCheckAt,
+            dismissedAnnouncementIds = this[PreferenceKeys.DISMISSED_ANNOUNCEMENT_IDS]
+                ?: defaults.dismissedAnnouncementIds,
+            notifiedAnnouncementIds = this[PreferenceKeys.NOTIFIED_ANNOUNCEMENT_IDS]
+                ?: defaults.notifiedAnnouncementIds
         )
     }
 
@@ -253,6 +272,15 @@ class SettingsRepositoryImpl(
                 json.encodeToString(ListSerializer(SyncedDeviceRecord.serializer()), prefs.syncedDevices)
         }
         this[PreferenceKeys.HIDE_FREE_SPACE_BANNER] = prefs.hideFreeSpaceBanner
+        this[PreferenceKeys.DL_CONNECTIONS_PER_FILE] = prefs.dlConnectionsPerFile.coerceIn(1, 16)
+        this[PreferenceKeys.DL_MAX_CONCURRENT] = prefs.dlMaxConcurrent.coerceIn(1, 4)
+        this[PreferenceKeys.DL_SPEED_LIMIT_KBPS] = prefs.dlSpeedLimitKbps.coerceAtLeast(0)
+        this[PreferenceKeys.DL_WIFI_ONLY] = prefs.dlWifiOnly
+        this[PreferenceKeys.DL_AUTO_CATEGORIZE] = prefs.dlAutoCategorize
+        this[PreferenceKeys.HAS_SUPPORTED_DEVELOPMENT] = prefs.hasSupportedDevelopment
+        this[PreferenceKeys.LAST_ANNOUNCEMENT_CHECK_AT] = prefs.lastAnnouncementCheckAt
+        this[PreferenceKeys.DISMISSED_ANNOUNCEMENT_IDS] = prefs.dismissedAnnouncementIds
+        this[PreferenceKeys.NOTIFIED_ANNOUNCEMENT_IDS] = prefs.notifiedAnnouncementIds
     }
 
     private fun decodeSyncedDevices(raw: String?): List<SyncedDeviceRecord> {

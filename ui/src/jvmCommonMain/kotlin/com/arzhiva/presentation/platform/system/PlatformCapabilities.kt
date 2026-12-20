@@ -23,6 +23,12 @@ interface PlatformCapabilities {
     val usesPointerSelection: Boolean
 
     val usesRemoteControl: Boolean
+
+    val isIranStoreBuild: Boolean
+        get() = false
+
+    val storeChannel: String
+        get() = "direct"
 }
 
 val LocalPlatformCapabilities = staticCompositionLocalOf<PlatformCapabilities> {

@@ -20,15 +20,18 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,17 +55,25 @@ import com.arzhiva.core.media.LocalEntryThumbnailModel
 import com.arzhiva.domain.storage.DeviceFileCategory
 import com.arzhiva.domain.storage.StorageEntry
 import com.arzhiva.presentation.common.Formatters
+import com.arzhiva.presentation.components.menu.ActionMenu
+import com.arzhiva.presentation.components.menu.MenuAction
+import com.arzhiva.presentation.designsystem.ArzhivaActionDivider
+import com.arzhiva.presentation.designsystem.ArzhivaActionPill
+import com.arzhiva.presentation.designsystem.ArzhivaActionSegment
 import com.arzhiva.presentation.designsystem.ArzhivaEmptyState
 import com.arzhiva.presentation.designsystem.ArzhivaGlassSurface
 import com.arzhiva.presentation.designsystem.ArzhivaGlassVariant
 import com.arzhiva.presentation.designsystem.ArzhivaPrimaryButton
 import com.arzhiva.presentation.designsystem.ArzhivaSecondaryButton
 import com.arzhiva.presentation.designsystem.LocalArzhivaPalette
+import com.arzhiva.presentation.designsystem.desktopHorizontalLazyWheel
 import com.arzhiva.presentation.designsystem.icons.ArzhivaIcons as Icons
 import com.arzhiva.presentation.designsystem.icons.automirrored.filled.ViewList
 import com.arzhiva.presentation.designsystem.icons.filled.Check
 import com.arzhiva.presentation.designsystem.icons.filled.CloudUpload
+import com.arzhiva.presentation.designsystem.icons.filled.DeleteOutline
 import com.arzhiva.presentation.designsystem.icons.filled.GridView
+import com.arzhiva.presentation.designsystem.icons.filled.MoreVert
 import com.arzhiva.presentation.designsystem.icons.filled.Movie
 import com.arzhiva.presentation.designsystem.icons.filled.PictureAsPdf
 import com.arzhiva.presentation.designsystem.icons.filled.PlayArrow
@@ -80,16 +91,26 @@ import com.arzhiva.presentation.permissions.AppPermission
 import com.arzhiva.presentation.platform.system.LocalPermissionRequester
 import com.arzhiva.presentation.platform.system.LocalSystemScreens
 import com.arzhiva.resources.Res
+import com.arzhiva.resources.common_backed_up
+import com.arzhiva.resources.common_browse_folders
+import com.arzhiva.resources.common_category_options
+import com.arzhiva.resources.common_device_trash
+import com.arzhiva.resources.common_refresh
+import com.arzhiva.resources.common_select_all_cd
+import com.arzhiva.resources.common_selected
 import com.arzhiva.resources.device_cat_allow
 import com.arzhiva.resources.device_cat_archives
 import com.arzhiva.resources.device_cat_audio
 import com.arzhiva.resources.device_cat_docs
 import com.arzhiva.resources.device_cat_folders
+import com.arzhiva.resources.files_perm_downloads_all
 import com.arzhiva.resources.device_cat_grant_all_files_hint
 import com.arzhiva.resources.device_cat_grant_media_hint
 import com.arzhiva.resources.device_cat_pdfs
 import com.arzhiva.resources.device_cat_photos
 import com.arzhiva.resources.device_cat_videos
+import com.arzhiva.resources.files_cat_empty_desc
+import com.arzhiva.resources.files_cat_empty_title
 import java.io.File
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -102,51 +123,91 @@ import org.jetbrains.compose.resources.stringResource
 internal fun DeviceCategoryBar(
     selectedCategory: DeviceFileCategory,
     onSelectCategory: (DeviceFileCategory) -> Unit,
+    firstCategoryLabel: String? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalArzhivaPalette.current
+    val listState = rememberLazyListState()
     LazyRow(
-        modifier = modifier.fillMaxWidth(),
+        state = listState,
+        modifier = modifier
+            .fillMaxWidth()
+            .desktopHorizontalLazyWheel(listState),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(DeviceFileCategory.entries, key = { it.name }) { category ->
             val selected = category == selectedCategory
             val icon = deviceCategoryIcon(category)
-            val label = stringResource(deviceCategoryLabelRes(category))
+            val label = if (category == DeviceFileCategory.FOLDERS && !firstCategoryLabel.isNullOrBlank()) {
+                firstCategoryLabel
+            } else {
+                stringResource(deviceCategoryLabelRes(category))
+            }
             val accent = if (category == DeviceFileCategory.FOLDERS) {
                 palette.vaultAmber
             } else {
                 palette.accentPrimary
             }
-            val bg = if (selected) accent.copy(alpha = 0.2f) else palette.surfaceOverlay
-            val borderColor = if (selected) accent else palette.borderHairline
+            CategoryFilterPill(
+                label = label,
+                icon = icon,
+                selected = selected,
+                accent = accent,
+                onClick = { onSelectCategory(category) }
+            )
+        }
+    }
+}
 
-            Row(
-                modifier = Modifier
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(bg)
-                    .border(1.dp, borderColor, RoundedCornerShape(13.dp))
-                    .clickable { onSelectCategory(category) }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = if (selected) accent else palette.inkSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) palette.inkPrimary else palette.inkSecondary,
-                    maxLines = 1
-                )
-            }
+@Composable
+internal fun CategoryFilterPill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    count: Int? = null
+) {
+    val palette = LocalArzhivaPalette.current
+    val bg = if (selected) accent.copy(alpha = 0.2f) else palette.surfaceOverlay
+    val borderColor = if (selected) accent else palette.borderHairline
+
+    Row(
+        modifier = modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(13.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) accent else palette.inkSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) palette.inkPrimary else palette.inkSecondary,
+            maxLines = 1
+        )
+        if (count != null && count > 0) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) accent else palette.inkTertiary,
+                maxLines = 1
+            )
         }
     }
 }
@@ -159,10 +220,14 @@ internal fun DeviceCategoryHeaderBar(
     showViewToggle: Boolean,
     onToggleGridView: () -> Unit,
     onSelectAll: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onOpenDeviceTrash: (() -> Unit)? = null,
+    sortAction: (@Composable () -> Unit)? = null
 ) {
     val palette = LocalArzhivaPalette.current
     val categoryLabel = stringResource(deviceCategoryLabelRes(category))
+    var moreExpanded by remember { mutableStateOf(false) }
+
     ArzhivaGlassSurface(
         variant = ArzhivaGlassVariant.ELEVATED,
         shape = RoundedCornerShape(12.dp),
@@ -191,46 +256,68 @@ internal fun DeviceCategoryHeaderBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            if (showViewToggle) {
-                IconButton(
-                    onClick = onToggleGridView,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = if (gridView) {
+            ArzhivaActionPill {
+                if (sortAction != null) {
+                    sortAction()
+                }
+                if (showViewToggle) {
+                    if (sortAction != null) ArzhivaActionDivider()
+                    ArzhivaActionSegment(
+                        icon = if (gridView) {
                             Icons.AutoMirrored.Filled.ViewList
                         } else {
                             Icons.Filled.GridView
                         },
                         contentDescription = if (gridView) "List view" else "Grid view",
-                        tint = palette.inkSecondary,
-                        modifier = Modifier.size(18.dp)
+                        onClick = onToggleGridView
+                    )
+                } else if (itemCount > 0) {
+                    if (sortAction != null) ArzhivaActionDivider()
+                    ArzhivaActionSegment(
+                        icon = Icons.Filled.SelectAll,
+                        contentDescription = stringResource(Res.string.common_select_all_cd),
+                        onClick = onSelectAll
                     )
                 }
-            }
-            if (itemCount > 0) {
-                IconButton(
-                    onClick = onSelectAll,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.SelectAll,
-                        contentDescription = "Select all",
-                        tint = palette.inkSecondary,
-                        modifier = Modifier.size(18.dp)
+                ArzhivaActionDivider()
+                Box {
+                    ArzhivaActionSegment(
+                        icon = Icons.Filled.MoreVert,
+                        contentDescription = stringResource(Res.string.common_category_options),
+                        onClick = { moreExpanded = true }
+                    )
+                    ActionMenu(
+                        expanded = moreExpanded,
+                        onDismissRequest = { moreExpanded = false },
+                        actions = buildList {
+                            if (showViewToggle && itemCount > 0) {
+                                add(
+                                    MenuAction(
+                                        label = stringResource(Res.string.common_select_all_cd),
+                                        icon = Icons.Filled.SelectAll,
+                                        onClick = onSelectAll
+                                    )
+                                )
+                            }
+                            if (onOpenDeviceTrash != null) {
+                                add(
+                                    MenuAction(
+                                        label = stringResource(Res.string.common_device_trash),
+                                        icon = Icons.Filled.DeleteOutline,
+                                        onClick = onOpenDeviceTrash
+                                    )
+                                )
+                            }
+                            add(
+                                MenuAction(
+                                    label = stringResource(Res.string.common_refresh),
+                                    icon = Icons.Filled.Refresh,
+                                    onClick = onRefresh
+                                )
+                            )
+                        }
                     )
                 }
-            }
-            IconButton(
-                onClick = onRefresh,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Refresh",
-                    tint = palette.inkSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
             }
         }
     }
@@ -248,10 +335,13 @@ internal fun DeviceCategoryPermissionBanner(
     val systemScreens = LocalSystemScreens.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val categoryName = stringResource(deviceCategoryLabelRes(category))
-    val hint = if (missingPermission.isSpecialAccess) {
-        stringResource(Res.string.device_cat_grant_all_files_hint)
-    } else {
-        stringResource(Res.string.device_cat_grant_media_hint, categoryName)
+    val hint = when {
+        category == DeviceFileCategory.FOLDERS && missingPermission.isSpecialAccess ->
+            stringResource(Res.string.files_perm_downloads_all)
+        missingPermission.isSpecialAccess ->
+            stringResource(Res.string.device_cat_grant_all_files_hint)
+        else ->
+            stringResource(Res.string.device_cat_grant_media_hint, categoryName)
     }
 
     var awaitedReturn by remember(missingPermission) { mutableStateOf(false) }
@@ -317,9 +407,17 @@ internal fun DeviceMediaCategoryGrid(
     isVideoCategory: Boolean,
     bottomPadding: Dp,
     onOpenEntry: (StorageEntry) -> Unit,
-    onToggleSelect: (StorageEntry) -> Unit
+    onToggleSelect: (StorageEntry) -> Unit,
+    sortKey: Any? = null,
+    remotePreviewPaths: Map<String, String> = emptyMap(),
+    onRequestThumbnail: (StorageEntry) -> Unit = {}
 ) {
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(sortKey) {
+        gridState.scrollToItem(0)
+    }
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(minSize = 108.dp),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -331,12 +429,20 @@ internal fun DeviceMediaCategoryGrid(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(entries, key = { it.entryId }) { entry ->
+        itemsIndexed(
+            items = entries,
+            key = { index, entry ->
+                val base = entry.remoteObjectId?.takeIf { it.isNotBlank() } ?: entry.entryId
+                "$base::$index"
+            }
+        ) { _, entry ->
             DeviceCategoryMediaTile(
                 entry = entry,
+                cachedPreviewPath = remotePreviewPaths[entry.entryId],
                 selected = entry.path in selectedPaths,
                 selectionMode = selectionMode,
                 isVideo = isVideoCategory,
+                onRequestThumbnail = { onRequestThumbnail(entry) },
                 onClick = {
                     if (selectionMode) onToggleSelect(entry) else onOpenEntry(entry)
                 },
@@ -351,15 +457,21 @@ internal fun DeviceMediaCategoryGrid(
 @Composable
 private fun DeviceCategoryMediaTile(
     entry: StorageEntry,
+    cachedPreviewPath: String? = null,
     selected: Boolean,
     selectionMode: Boolean,
     isVideo: Boolean,
+    onRequestThumbnail: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onToggleCheck: () -> Unit
 ) {
     val palette = LocalArzhivaPalette.current
-    var thumbFailed by remember(entry.entryId, entry.modifiedAt) { mutableStateOf(false) }
+    val effectivePath = entry.localPath?.takeIf { it.isNotBlank() } ?: cachedPreviewPath
+    LaunchedEffect(entry.entryId, effectivePath) {
+        if (effectivePath == null) onRequestThumbnail()
+    }
+    var thumbFailed by remember(entry.entryId, entry.modifiedAt, effectivePath) { mutableStateOf(false) }
     val borderColor = if (selected) palette.accentPrimary else palette.borderHairline
     val parentFolderName = remember(entry.parentPath) {
         File(entry.parentPath).name.ifBlank { "" }
@@ -373,10 +485,10 @@ private fun DeviceCategoryMediaTile(
             .border(if (selected) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
-        if (!thumbFailed && entry.localPath != null) {
+        if (!thumbFailed && effectivePath != null) {
             AsyncImage(
                 model = LocalEntryThumbnailModel(
-                    path = entry.path,
+                    path = effectivePath,
                     name = entry.name,
                     mimeType = entry.mimeType,
                     modifiedAt = entry.modifiedAt
@@ -429,7 +541,7 @@ private fun DeviceCategoryMediaTile(
             ) {
                 Icon(
                     imageVector = Icons.Filled.CloudUpload,
-                    contentDescription = "Backed up",
+                    contentDescription = stringResource(Res.string.common_backed_up),
                     tint = Color.White,
                     modifier = Modifier.size(12.dp)
                 )
@@ -462,7 +574,7 @@ private fun DeviceCategoryMediaTile(
                 if (selected) {
                     Icon(
                         imageVector = Icons.Filled.Check,
-                        contentDescription = "Selected",
+                        contentDescription = stringResource(Res.string.common_selected),
                         tint = Color.Black,
                         modifier = Modifier.size(14.dp)
                     )
@@ -470,26 +582,24 @@ private fun DeviceCategoryMediaTile(
             }
         }
 
-        if (parentFolderName.isNotBlank() || thumbFailed) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
-                        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
                     )
-                    .padding(horizontal = 7.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    text = if (thumbFailed) entry.name else parentFolderName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
                 )
-            }
+                .padding(horizontal = 7.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = entry.name,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -513,13 +623,13 @@ internal fun DeviceCategoryEmptyState(
         ) {
             ArzhivaEmptyState(
                 icon = deviceCategoryIcon(category),
-                title = "No $categoryLabel found",
-                description = "Browse Folders or refresh after granting access.",
-                actionLabel = "Browse Folders",
+                title = stringResource(Res.string.files_cat_empty_title, categoryLabel),
+                description = stringResource(Res.string.files_cat_empty_desc),
+                actionLabel = stringResource(Res.string.common_browse_folders),
                 onAction = onSwitchToFolders
             )
             ArzhivaSecondaryButton(
-                text = "Refresh",
+                text = stringResource(Res.string.common_refresh),
                 icon = Icons.Filled.Refresh,
                 onClick = onRefresh
             )

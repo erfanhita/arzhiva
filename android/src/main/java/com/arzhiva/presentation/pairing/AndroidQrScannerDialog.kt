@@ -93,6 +93,13 @@ import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.arzhiva.resources.Res
+import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_cancel
+import com.arzhiva.resources.qr_close_scanner
+import com.arzhiva.resources.qr_pick_image
+import com.arzhiva.resources.qr_scan_title
+import com.arzhiva.resources.qr_toggle_flash
 
 @Composable
 fun AndroidQrScannerDialog(
@@ -190,11 +197,11 @@ fun AndroidQrScannerDialog(
                 ) {
                     ArzhivaGlassIconButton(
                         icon = Icons.Filled.Close,
-                        contentDescription = "Close scanner",
+                        contentDescription = stringResource(Res.string.qr_close_scanner),
                         onClick = { onResult(QrScanResult.Canceled) }
                     )
                     Text(
-                        text = "Scan Pairing QR",
+                        text = stringResource(Res.string.qr_scan_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.inkPrimary
@@ -202,7 +209,7 @@ fun AndroidQrScannerDialog(
                     if (hasTorch) {
                         ArzhivaGlassIconButton(
                             icon = if (torchEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
-                            contentDescription = "Toggle flash",
+                            contentDescription = stringResource(Res.string.qr_toggle_flash),
                             tone = if (torchEnabled) ArzhivaTone.AMBER else ArzhivaTone.NEUTRAL,
                             onClick = {
                                 val next = !torchEnabled
@@ -258,7 +265,7 @@ fun AndroidQrScannerDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ArzhivaSecondaryButton(
-                            text = "Pick QR Image",
+                            text = stringResource(Res.string.qr_pick_image),
                             icon = Icons.Filled.PhotoLibrary,
                             tone = ArzhivaTone.TEAL,
                             modifier = Modifier.weight(1f),
@@ -284,7 +291,7 @@ fun AndroidQrScannerDialog(
                         )
 
                         ArzhivaSecondaryButton(
-                            text = "Cancel",
+                            text = stringResource(Res.string.common_cancel),
                             onClick = { onResult(QrScanResult.Canceled) }
                         )
                     }

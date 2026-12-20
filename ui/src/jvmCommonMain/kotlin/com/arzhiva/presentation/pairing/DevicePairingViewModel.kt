@@ -180,7 +180,7 @@ class DevicePairingViewModel(
                 is AppResult.Failure -> {
                     _working.value = false
                     _error.value = reasonOf(res.error)
-                        ?: "Could not connect to $address:$port. Turn off VPN or scan the QR code instead."
+                        ?: "Could not connect to $address:$port. Check your local network settings or scan the QR code instead."
                 }
             }
         }

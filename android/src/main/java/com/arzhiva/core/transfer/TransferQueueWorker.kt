@@ -129,12 +129,20 @@ class TransferQueueWorker(
         val doneBytes = finished.sumOf { it.sizeBytes } +
                 running.sumOf { it.transferredBytes.coerceAtMost(it.sizeBytes) }
         val percent = if (totalBytes > 0) (doneBytes * 100 / totalBytes).toInt() else 0
+        val speedTotal = running.sumOf { it.speedBytesPerSecond.coerceAtLeast(0L) }
+        val doneStr = android.text.format.Formatter.formatShortFileSize(applicationContext, doneBytes)
+        val totalStr = android.text.format.Formatter.formatShortFileSize(applicationContext, totalBytes)
+        val speedStr = if (speedTotal > 0L) {
+            " · ${android.text.format.Formatter.formatShortFileSize(applicationContext, speedTotal)}/s"
+        } else ""
+        val sub = if (totalBytes > 0L) "$percent% · $doneStr / $totalStr$speedStr" else "$percent%$speedStr"
 
         return baseNotification()
-            .setContentTitle(title)
+            .setContentTitle("$title · $percent%")
             .setContentText(text)
-            .setSubText("$percent%")
-            .setProgress(100, percent, false)
+            .setSubText(sub)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n$sub"))
+            .setProgress(100, percent, totalBytes <= 0L)
             .build()
     }
 

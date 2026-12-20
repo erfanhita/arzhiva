@@ -43,7 +43,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,7 +56,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.arzhiva.presentation.common.AppBackHandler
 import com.arzhiva.presentation.common.UiText
 import com.arzhiva.presentation.common.resolve
@@ -81,6 +85,11 @@ import com.arzhiva.resources.onboarding_step
 import com.arzhiva.resources.onboarding_step_counter
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import com.arzhiva.resources.common_back
+import com.arzhiva.resources.onb_check_input
+import com.arzhiva.resources.onb_configure_proxy
+import com.arzhiva.resources.onb_proxy_btn
+import com.arzhiva.resources.onb_welcome_tagline
 
 @Composable
 fun OnboardingScreen(
@@ -91,17 +100,35 @@ fun OnboardingScreen(
     onConsumePairingCode: () -> Unit = {},
     viewModel: OnboardingViewModel = koinViewModel()
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
+    LaunchedEffect(state.step) {
+        if (state.step == OnboardingStep.DONE) {
+            onFinished()
+        }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && viewModel.uiState.value.step == OnboardingStep.DONE) {
+                onFinished()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     if (state.step == OnboardingStep.DONE) {
-        onFinished()
         return
     }
 
     var showPairDialog by rememberSaveable { mutableStateOf(false) }
     var deepLinkSyncCode by rememberSaveable { mutableStateOf<String?>(null) }
 
-    AppBackHandler(enabled = (state.canGoBack || onCancel != null) && !showPairDialog) {
+    val allowBackAction = state.canGoBack || (onCancel != null && !state.finishing && state.step != OnboardingStep.DONE)
+    AppBackHandler(enabled = (allowBackAction || state.finishing) && !showPairDialog) {
+        if (state.finishing || state.step == OnboardingStep.DONE) {
+            return@AppBackHandler
+        }
         if (state.canGoBack) {
             viewModel.goBack()
         } else {
@@ -178,7 +205,7 @@ fun OnboardingScreen(
                     ) {
                         StepHeader(
                             step = state.step,
-                            canGoBack = state.canGoBack || onCancel != null,
+                            canGoBack = allowBackAction,
                             onBack = {
                                 if (state.canGoBack) viewModel.goBack() else onCancel?.invoke()
                             },
@@ -191,6 +218,10 @@ fun OnboardingScreen(
                             onOpenProxy = onOpenProxy,
                             onOpenPairDialog = { showPairDialog = true }
                         )
+                        if (state.step == OnboardingStep.API_CREDENTIALS) {
+                            Spacer(Modifier.height(14.dp))
+                            OnboardingSupportLinksCard()
+                        }
                     }
                 }
             }
@@ -221,7 +252,7 @@ fun OnboardingScreen(
                         )
                     }
                     ArzhivaSecondaryButton(
-                        text = "Proxy",
+                        text = stringResource(Res.string.onb_proxy_btn),
                         icon = Icons.Filled.VpnKey,
                         onClick = onOpenProxy
                     )
@@ -229,7 +260,7 @@ fun OnboardingScreen(
 
                 StepHeader(
                     step = state.step,
-                    canGoBack = state.canGoBack || onCancel != null,
+                    canGoBack = allowBackAction,
                     onBack = {
                         if (state.canGoBack) viewModel.goBack() else onCancel?.invoke()
                     },
@@ -250,6 +281,9 @@ fun OnboardingScreen(
                             onOpenPairDialog = { showPairDialog = true }
                         )
                     }
+                }
+                if (state.step == OnboardingStep.API_CREDENTIALS) {
+                    OnboardingSupportLinksCard()
                 }
             }
         }
@@ -274,7 +308,7 @@ private fun ArzhivaGateBrandPanel(
             color = palette.inkPrimary
         )
         Text(
-            text = "Private, encrypted personal cloud powered by your own Telegram credentials — zero intermediate storage servers, local-first keystore protection.",
+            text = stringResource(Res.string.onb_welcome_tagline),
             style = MaterialTheme.typography.bodyLarge,
             color = palette.inkSecondary
         )
@@ -298,7 +332,7 @@ private fun ArzhivaGateBrandPanel(
             }
         }
         ArzhivaSecondaryButton(
-            text = "Configure Network Proxy",
+            text = stringResource(Res.string.onb_configure_proxy),
             icon = Icons.Filled.VpnKey,
             onClick = onOpenProxy
         )
@@ -445,7 +479,8 @@ internal fun StepHeader(
     val capabilities = LocalPlatformCapabilities.current
     val counted = OnboardingStep.counted(
         includePermissions = capabilities.requiresPermissions,
-        includeBackup = capabilities.supportsAutoBackup
+        includeBackup = capabilities.supportsAutoBackup,
+        includePassword = step == OnboardingStep.PASSWORD
     )
     val stepNumber = step.displayNumber(counted)
     val totalSteps = counted.size
@@ -458,7 +493,7 @@ internal fun StepHeader(
             if (canGoBack) {
                 ArzhivaGlassIconButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(Res.string.common_back),
                     onClick = onBack,
                     modifier = Modifier.size(34.dp)
                 )
@@ -551,7 +586,7 @@ internal fun ErrorAndAction(
         error?.let {
             Spacer(Modifier.height(14.dp))
             ArzhivaInlineBanner(
-                title = "Check input",
+                title = stringResource(Res.string.onb_check_input),
                 subtitle = it.resolve(),
                 icon = Icons.Filled.Shield,
                 tone = ArzhivaTone.DANGER

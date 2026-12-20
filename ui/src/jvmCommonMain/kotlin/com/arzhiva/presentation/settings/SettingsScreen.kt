@@ -24,6 +24,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import com.arzhiva.presentation.designsystem.icons.ArzhivaIcons as Icons
 import com.arzhiva.presentation.designsystem.icons.automirrored.filled.KeyboardArrowRight
+import com.arzhiva.presentation.designsystem.icons.filled.Devices
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.arzhiva.presentation.designsystem.ArzhivaSecondaryButton
+import com.arzhiva.presentation.pairing.ShareDevicePairingDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,24 +59,42 @@ import com.arzhiva.presentation.designsystem.ArzhivaTopBar
 import com.arzhiva.presentation.navigation.LocalBottomBarInset
 import com.arzhiva.presentation.platform.system.LocalPlatformCapabilities
 import com.arzhiva.resources.Res
+import com.arzhiva.resources.app_name
 import com.arzhiva.resources.common_back
+import com.arzhiva.resources.nav_sync_phone_pc
 import com.arzhiva.resources.settings
+import com.arzhiva.resources.settings_badge_active_vault
+import com.arzhiva.resources.settings_badge_e2ee
+import com.arzhiva.resources.settings_badge_local_mode
+import com.arzhiva.resources.settings_identity_clouds_connected
+import com.arzhiva.resources.settings_identity_local_subtitle
 import com.arzhiva.resources.settings_state_connected
 import com.arzhiva.resources.settings_state_connecting
+import com.arzhiva.resources.settings_state_ready
 import com.arzhiva.resources.settings_state_syncing
 import com.arzhiva.resources.settings_state_waiting_network
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import com.arzhiva.resources.set_subtitle
 
 @Composable
 fun SettingsScreen(
     onBack: (() -> Unit)?,
     onOpenSection: (SettingsSectionType) -> Unit,
+    onConnectTelegram: () -> Unit = {},
     viewModel: SettingsViewModel = koinViewModel()
 ) {
     val palette = LocalArzhivaPalette.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
+    var showPairDialog by remember { mutableStateOf(false) }
+
+    if (showPairDialog) {
+        ShareDevicePairingDialog(
+            onDismiss = { showPairDialog = false },
+            onOpenSignIn = onConnectTelegram
+        )
+    }
     val capabilities = LocalPlatformCapabilities.current
     val hiddenSections = buildSet {
         if (!capabilities.supportsAutoBackup) add(SettingsSectionType.BACKUP)
@@ -83,7 +109,7 @@ fun SettingsScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             ArzhivaTopBar(
                 title = stringResource(Res.string.settings),
-                subtitle = "Account, Vaults, Encryption & Sync Preferences",
+                subtitle = stringResource(Res.string.set_subtitle),
                 onBack = onBack,
                 backContentDescription = stringResource(Res.string.common_back)
             )
@@ -110,6 +136,7 @@ fun SettingsScreen(
                     ) {
                         SettingsIdentityCard(
                             state = state,
+                            onOpenSyncDevices = { showPairDialog = true },
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
 
@@ -157,23 +184,48 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsIdentityCard(
     state: SettingsUiState,
+    onOpenSyncDevices: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalArzhivaPalette.current
-    val displayName = state.user?.let { user ->
+    val isTelegramSignedIn = state.preferences.onboardingComplete
+    val displayName = state.user?.takeIf { isTelegramSignedIn }?.let { user ->
         listOf(user.firstName, user.lastName)
             .filter(String::isNotBlank)
             .joinToString(" ")
             .ifBlank { null }
-    } ?: "ARZHIVA"
-    val connectionLabel = when (state.connection) {
-        TelegramConnectionState.READY -> stringResource(Res.string.settings_state_connected)
-        TelegramConnectionState.UPDATING -> stringResource(Res.string.settings_state_syncing)
-        TelegramConnectionState.CONNECTING -> stringResource(Res.string.settings_state_connecting)
-        TelegramConnectionState.WAITING_FOR_NETWORK -> stringResource(Res.string.settings_state_waiting_network)
+    } ?: stringResource(Res.string.app_name)
+    val subtitleText = when {
+        isTelegramSignedIn && !state.user?.phoneNumber.isNullOrBlank() ->
+            "\u2066+${state.user.phoneNumber}\u2069"
+        state.connectedCloudCount > 0 ->
+            stringResource(Res.string.settings_identity_clouds_connected, state.connectedCloudCount)
+        else ->
+            stringResource(Res.string.settings_identity_local_subtitle)
+    }
+    val connectionLabel = if (!isTelegramSignedIn) {
+        stringResource(Res.string.settings_state_ready)
+    } else {
+        when (state.connection) {
+            TelegramConnectionState.READY -> stringResource(Res.string.settings_state_connected)
+            TelegramConnectionState.UPDATING -> stringResource(Res.string.settings_state_syncing)
+            TelegramConnectionState.CONNECTING -> stringResource(Res.string.settings_state_connecting)
+            TelegramConnectionState.WAITING_FOR_NETWORK -> stringResource(Res.string.settings_state_waiting_network)
+        }
+    }
+    val connectionDot = if (!isTelegramSignedIn) {
+        palette.statusSuccess
+    } else {
+        when (state.connection) {
+            TelegramConnectionState.READY -> palette.statusSuccess
+            TelegramConnectionState.UPDATING -> palette.telemetryCobalt
+            TelegramConnectionState.CONNECTING -> palette.vaultAmber
+            TelegramConnectionState.WAITING_FOR_NETWORK -> palette.statusDanger
+        }
     }
 
     ArzhivaGlassSurface(
@@ -207,8 +259,7 @@ private fun SettingsIdentityCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = state.user?.phoneNumber?.let { "+$it" }
-                            ?: "Private encrypted cloud backed by Telegram MTProto",
+                        text = subtitleText,
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary,
                         maxLines = 1,
@@ -216,24 +267,32 @@ private fun SettingsIdentityCard(
                     )
                 }
             }
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ArzhivaBadgeChip(
-                    text = if (state.preferences.encryptFiles) "Zero-Knowledge Encryption" else "Active Vault",
-                    tone = if (state.preferences.encryptFiles) ArzhivaTone.TEAL else ArzhivaTone.COBALT
-                )
+                if (state.preferences.encryptFiles) {
+                    ArzhivaBadgeChip(
+                        text = stringResource(Res.string.settings_badge_e2ee),
+                        tone = ArzhivaTone.TEAL
+                    )
+                } else if (!isTelegramSignedIn && state.connectedCloudCount == 0) {
+                    ArzhivaBadgeChip(
+                        text = stringResource(Res.string.settings_badge_local_mode),
+                        tone = ArzhivaTone.COBALT
+                    )
+                }
                 ArzhivaStatusPill(
                     text = connectionLabel,
-                    dotColor = when (state.connection) {
-                        TelegramConnectionState.READY -> palette.statusSuccess
-                        TelegramConnectionState.UPDATING -> palette.telemetryCobalt
-                        TelegramConnectionState.CONNECTING -> palette.vaultAmber
-                        TelegramConnectionState.WAITING_FOR_NETWORK -> palette.statusDanger
-                    }
+                    dotColor = connectionDot
                 )
             }
+            ArzhivaSecondaryButton(
+                text = stringResource(Res.string.nav_sync_phone_pc),
+                icon = Icons.Filled.Devices,
+                onClick = onOpenSyncDevices,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

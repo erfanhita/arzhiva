@@ -37,4 +37,14 @@ class AndroidPendingShare : PendingShare {
     }
 
     override fun clearPairingCode() = _pairingCode.update { null }
+
+    private val _mediaUrl = MutableStateFlow<String?>(null)
+    override val mediaUrl: StateFlow<String?> = _mediaUrl.asStateFlow()
+
+    override fun offerMediaUrl(incoming: String?) {
+        if (incoming.isNullOrBlank()) return
+        _mediaUrl.update { incoming.trim() }
+    }
+
+    override fun clearMediaUrl() = _mediaUrl.update { null }
 }

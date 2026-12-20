@@ -48,9 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalLocaleList
-import androidx.compose.ui.text.intl.Locale
-import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -76,11 +75,13 @@ import com.arzhiva.core.files.PendingShare
 import com.arzhiva.core.telegram.ConnectionHealth
 import com.arzhiva.core.telegram.TelegramAuthState
 import com.arzhiva.domain.localsend.LocalSendIncomingRequest
+import com.arzhiva.domain.repository.StorageSourceRepository
 import com.arzhiva.domain.model.AppLanguage
 import com.arzhiva.domain.model.AppTheme
 import com.arzhiva.presentation.applock.LockScreen
 import com.arzhiva.presentation.common.Formatters
-import com.arzhiva.presentation.common.platformConfiguration
+import com.arzhiva.presentation.common.ProvideAppLocale
+import com.arzhiva.presentation.components.dialog.AnnouncementDialog
 import com.arzhiva.presentation.components.dialog.DamagedUploadsDialog
 import com.arzhiva.presentation.components.status.ConnectionErrorBanner
 import com.arzhiva.presentation.components.status.LocalCompactLayout
@@ -117,6 +118,16 @@ import com.arzhiva.presentation.platform.system.LocalAppVersion
 import com.arzhiva.presentation.platform.system.LocalUrlOpener
 import com.arzhiva.presentation.theme.ArzhivaTheme
 import com.arzhiva.presentation.theme.systemDarkTheme
+import com.arzhiva.resources.Res
+import com.arzhiva.resources.common_accept
+import com.arzhiva.resources.common_decline
+import com.arzhiva.resources.common_files_count_one
+import com.arzhiva.resources.common_files_count_other
+import com.arzhiva.resources.common_more_count
+import com.arzhiva.resources.nearby_incoming_sender_wants
+import com.arzhiva.resources.nearby_incoming_title
+import com.arzhiva.resources.nearby_saves_to
+import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -152,43 +163,12 @@ fun ArzhivaApp(
     }
 
     val pendingUpdate by viewModel.pendingUpdate.collectAsStateWithLifecycle()
+    val pendingAnnouncement by viewModel.pendingAnnouncement.collectAsStateWithLifecycle()
     val sessionBroken by viewModel.sessionBroken.collectAsStateWithLifecycle()
     val sessionRevoked by viewModel.sessionRevoked.collectAsStateWithLifecycle()
     val damagedUploadNames by viewModel.damagedUploadNames.collectAsStateWithLifecycle()
     val incomingNearbyRequests by viewModel.incomingNearbyRequests.collectAsStateWithLifecycle()
     val urlOpener = LocalUrlOpener.current
-
-    val systemLocaleList = LocalLocaleList.current
-    val targetLocaleList = remember(state.language, systemLocaleList) {
-        when (state.language) {
-            AppLanguage.SYSTEM -> systemLocaleList
-            AppLanguage.ENGLISH -> LocaleList(Locale("en"))
-            AppLanguage.RUSSIAN -> LocaleList(Locale("ru"))
-            AppLanguage.PORTUGUESE_BR -> LocaleList(Locale("pt-BR"))
-            AppLanguage.CHINESE_SIMPLIFIED -> LocaleList(Locale("zh-CN"))
-            AppLanguage.SPANISH -> LocaleList(Locale("es"))
-            AppLanguage.INDONESIAN -> LocaleList(Locale("id"))
-            AppLanguage.ITALIAN -> LocaleList(Locale("it"))
-        }
-    }
-
-    val systemDefault = remember { java.util.Locale.getDefault() }
-    val configuration = platformConfiguration()
-    remember(state.language, configuration) {
-        java.util.Locale.setDefault(
-            when (state.language) {
-                AppLanguage.SYSTEM -> systemDefault
-                AppLanguage.ENGLISH -> java.util.Locale.forLanguageTag("en")
-                AppLanguage.RUSSIAN -> java.util.Locale.forLanguageTag("ru")
-                AppLanguage.PORTUGUESE_BR -> java.util.Locale.forLanguageTag("pt-BR")
-                AppLanguage.CHINESE_SIMPLIFIED -> java.util.Locale.forLanguageTag("zh-CN")
-                AppLanguage.SPANISH -> java.util.Locale.forLanguageTag("es")
-                AppLanguage.INDONESIAN -> java.util.Locale.forLanguageTag("id")
-                AppLanguage.ITALIAN -> java.util.Locale.forLanguageTag("it")
-            }
-        )
-        true
-    }
 
     var minSplashDone by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -200,66 +180,84 @@ fun ArzhivaApp(
     val hasGlobalModal =
         sessionBroken || sessionRevoked ||
             (damagedUploadNames.isNotEmpty() && !showSplash && !state.locked) ||
-            (pendingUpdate != null && !showSplash && !state.locked)
+            (pendingUpdate != null && !showSplash && !state.locked) ||
+            (pendingAnnouncement != null && !showSplash && !state.locked)
 
-    ArzhivaTheme(darkTheme = darkTheme, dynamicColor = state.dynamicColor) {
-        CompositionLocalProvider(
-            (LocalLocaleList as ProvidableCompositionLocal<LocaleList>) provides targetLocaleList,
-            LocalCompactLayout provides state.compactLayout,
-            LocalConnectionHealth provides state.connectionHealth
+    ProvideAppLocale(language = state.language) { isPersian ->
+        ArzhivaTheme(
+            darkTheme = darkTheme,
+            dynamicColor = state.dynamicColor,
+            isPersian = isPersian
         ) {
-            ArzhivaAmbientCanvas {
-                Crossfade(
-                    targetState = when {
-                        showSplash -> 0
-                        state.locked -> 1
-                        else -> 2
-                    },
-                    animationSpec = tween(durationMillis = 260),
-                    label = "arzhivaRootStage"
-                ) { stage ->
-                    when (stage) {
-                        0 -> ArzhivaStartupSplash()
-                        1 -> LockScreen(onUnlocked = viewModel::unlock)
-                        else -> MainScaffold(
-                            appState = state,
-                            pendingShare = pendingShare,
-                            notificationDestination = notificationDestination,
-                            onDestinationHandled = onDestinationHandled,
-                            onUpdateRequested = { viewModel.checkForUpdate(force = true) },
-                            onRetryConnection = viewModel::retryConnection,
-                            driveMissing = viewModel.driveMissing,
-                            incomingNearbyRequests = incomingNearbyRequests,
-                            onRespondIncomingNearby = viewModel::respondToIncomingNearby,
-                            externalModalActive = hasGlobalModal
-                        )
+            CompositionLocalProvider(
+                LocalCompactLayout provides state.compactLayout,
+                LocalConnectionHealth provides state.connectionHealth
+            ) {
+                ArzhivaAmbientCanvas {
+                    Crossfade(
+                        targetState = when {
+                            showSplash -> 0
+                            state.locked -> 1
+                            else -> 2
+                        },
+                        animationSpec = tween(durationMillis = 260),
+                        label = "arzhivaRootStage"
+                    ) { stage ->
+                        when (stage) {
+                            0 -> ArzhivaStartupSplash(isPersian = isPersian)
+                            1 -> LockScreen(onUnlocked = viewModel::unlock)
+                            else -> MainScaffold(
+                                appState = state,
+                                pendingShare = pendingShare,
+                                notificationDestination = notificationDestination,
+                                onDestinationHandled = onDestinationHandled,
+                                onUpdateRequested = { viewModel.checkForUpdate(force = true) },
+                                onAnnouncementRequested = { viewModel.checkForAnnouncements(force = true) },
+                                onRetryConnection = viewModel::retryConnection,
+                                driveMissing = viewModel.driveMissing,
+                                openSignIn = viewModel.openSignIn,
+                                incomingNearbyRequests = incomingNearbyRequests,
+                                onRespondIncomingNearby = viewModel::respondToIncomingNearby,
+                                externalModalActive = hasGlobalModal
+                            )
+                        }
                     }
                 }
-            }
 
-            if (sessionBroken || sessionRevoked) {
-                SessionBrokenDialog(
-                    revoked = sessionRevoked && !sessionBroken,
-                    onSignInAgain = viewModel::resetSession
-                )
-            }
-            if (damagedUploadNames.isNotEmpty() && !state.loading && !state.locked) {
-                DamagedUploadsDialog(
-                    fileNames = damagedUploadNames,
-                    onDismiss = viewModel::dismissDamagedUploads
-                )
-            }
-            pendingUpdate?.takeIf { !state.loading && !state.locked }?.let { release ->
-                UpdateDialog(
-                    currentVersion = LocalAppVersion.current,
-                    onOpenUrl = urlOpener::open,
-                    release = release,
-                    onDownload = {
-                        viewModel.dismissUpdate()
-                        urlOpener.open(release.preferredOpenUrl)
-                    },
-                    onDismiss = viewModel::dismissUpdate
-                )
+                if (sessionBroken || sessionRevoked) {
+                    SessionBrokenDialog(
+                        revoked = sessionRevoked && !sessionBroken,
+                        onSignInAgain = viewModel::resetSession
+                    )
+                }
+                if (damagedUploadNames.isNotEmpty() && !state.loading && !state.locked) {
+                    DamagedUploadsDialog(
+                        fileNames = damagedUploadNames,
+                        onDismiss = viewModel::dismissDamagedUploads
+                    )
+                }
+                pendingUpdate?.takeIf { !state.loading && !state.locked }?.let { release ->
+                    UpdateDialog(
+                        currentVersion = LocalAppVersion.current,
+                        onOpenUrl = urlOpener::open,
+                        release = release,
+                        onDownload = {
+                            viewModel.dismissUpdate()
+                            urlOpener.open(release.preferredOpenUrl)
+                        },
+                        onDismiss = viewModel::dismissUpdate
+                    )
+                }
+                pendingAnnouncement?.takeIf { pendingUpdate == null && !state.loading && !state.locked }?.let { announcement ->
+                    AnnouncementDialog(
+                        announcement = announcement,
+                        onOpenAction = { url ->
+                            viewModel.dismissAnnouncement(announcement.id)
+                            urlOpener.open(url)
+                        },
+                        onDismiss = { viewModel.dismissAnnouncement(announcement.id) }
+                    )
+                }
             }
         }
     }
@@ -272,8 +270,10 @@ private fun MainScaffold(
     notificationDestination: String?,
     onDestinationHandled: () -> Unit,
     onUpdateRequested: () -> Unit,
+    onAnnouncementRequested: () -> Unit,
     onRetryConnection: () -> Unit,
     driveMissing: Flow<Unit>,
+    openSignIn: Flow<Unit>,
     incomingNearbyRequests: List<LocalSendIncomingRequest>,
     onRespondIncomingNearby: (String, Boolean) -> Unit,
     externalModalActive: Boolean
@@ -297,14 +297,37 @@ private fun MainScaffold(
     val startDestination: Route = Route.Home
 
     LaunchedEffect(Unit) {
-        driveMissing.collect {
+        openSignIn.collect {
             val graphReady = withTimeoutOrNull(NAV_READY_TIMEOUT_MS.milliseconds) {
                 while (navController.currentBackStackEntry == null) {
                     delay(NAV_READY_POLL_MS.milliseconds)
                 }
                 true
             } == true
-            if (graphReady) navController.navigate(Route.Channels)
+            if (graphReady && navController.currentDestination?.hasRoute(Route.Onboarding::class) != true) {
+                navController.navigate(Route.Onboarding) {
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        driveMissing.collect {
+            val graphReady = withTimeoutOrNull(NAV_READY_TIMEOUT_MS.milliseconds) {
+                while (navController.currentBackStackEntry == null) {
+                    delay(NAV_READY_POLL_MS.milliseconds)
+                }
+                while (navController.currentBackStackEntry?.destination?.hasRoute(Route.Onboarding::class) == true) {
+                    delay(NAV_READY_POLL_MS.milliseconds)
+                }
+                true
+            } == true
+            if (graphReady && navController.currentDestination?.hasRoute(Route.Channels::class) != true) {
+                navController.navigate(Route.Channels) {
+                    launchSingleTop = true
+                }
+            }
         }
     }
 
@@ -325,7 +348,11 @@ private fun MainScaffold(
             NotificationDestinations.NOTE -> navController.navigate(
                 Route.NoteEditor(sharedText = pendingShare.text.value)
             )
+            NotificationDestinations.DOWNLOADER -> navController.navigateOnce(
+                Route.Files(sourceId = StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID)
+            )
             NotificationDestinations.UPDATE -> onUpdateRequested()
+            NotificationDestinations.ANNOUNCEMENT -> onAnnouncementRequested()
             else -> Unit
         }
         onDestinationHandled()
@@ -333,8 +360,24 @@ private fun MainScaffold(
 
     var showPairDialog by remember { mutableStateOf(false) }
     val pendingPairingCode by pendingShare.pairingCode.collectAsStateWithLifecycle()
+    val pendingMediaUrl by pendingShare.mediaUrl.collectAsStateWithLifecycle()
     val onOnboardingRoute = currentDestination?.hasRoute(Route.Onboarding::class) == true
+    val onFilesRoute = currentDestination?.hasRoute(Route.Files::class) == true
+    val activeFilesSourceId = remember(backStackEntry) {
+        runCatching { backStackEntry?.toRoute<Route.Files>()?.sourceId }.getOrNull()
+    }
+    val onDownloadsDrive = onFilesRoute &&
+        activeFilesSourceId == StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID
+    val onDownloaderRoute = onDownloadsDrive
     val openPairWithCode = !onOnboardingRoute && !pendingPairingCode.isNullOrBlank()
+
+    LaunchedEffect(pendingMediaUrl, onOnboardingRoute, onDownloaderRoute) {
+        if (!onOnboardingRoute && !onDownloaderRoute && !pendingMediaUrl.isNullOrBlank()) {
+            navController.navigateOnce(
+                Route.Files(sourceId = StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID)
+            )
+        }
+    }
 
     if (showPairDialog || openPairWithCode) {
         ShareDevicePairingDialog(
@@ -357,17 +400,17 @@ private fun MainScaffold(
     if (activeIncomingNearby != null) {
         val palette = LocalArzhivaPalette.current
         ArzhivaGlassDialog(
-            title = "Incoming Nearby Transfer",
+            title = stringResource(Res.string.nearby_incoming_title),
             onDismissRequest = { onRespondIncomingNearby(activeIncomingNearby.sessionId, false) },
             actions = {
                 ArzhivaSecondaryButton(
-                    text = "Decline",
+                    text = stringResource(Res.string.common_decline),
                     icon = Icons.Filled.Close,
                     onClick = { onRespondIncomingNearby(activeIncomingNearby.sessionId, false) }
                 )
                 Spacer(Modifier.width(8.dp))
                 ArzhivaPrimaryButton(
-                    text = "Accept",
+                    text = stringResource(Res.string.common_accept),
                     icon = Icons.Filled.Check,
                     onClick = { onRespondIncomingNearby(activeIncomingNearby.sessionId, true) }
                 )
@@ -375,13 +418,17 @@ private fun MainScaffold(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "${activeIncomingNearby.sender.alias} wants to send files",
+                    text = stringResource(Res.string.nearby_incoming_sender_wants, activeIncomingNearby.sender.alias),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.inkPrimary
                 )
+                val incomingFileCountText = stringResource(
+                    if (activeIncomingNearby.files.size == 1) Res.string.common_files_count_one else Res.string.common_files_count_other,
+                    activeIncomingNearby.files.size
+                )
                 ArzhivaBadgeChip(
-                    text = "${activeIncomingNearby.files.size} ${if (activeIncomingNearby.files.size == 1) "file" else "files"} · ${Formatters.bytes(activeIncomingNearby.totalBytes)}",
+                    text = "$incomingFileCountText · ${Formatters.bytes(activeIncomingNearby.totalBytes)}",
                     tone = ArzhivaTone.TEAL
                 )
                 activeIncomingNearby.files.take(3).forEach { file ->
@@ -395,7 +442,7 @@ private fun MainScaffold(
                 }
                 if (activeIncomingNearby.files.size > 3) {
                     Text(
-                        text = "+${activeIncomingNearby.files.size - 3} more",
+                        text = stringResource(Res.string.common_more_count, activeIncomingNearby.files.size - 3),
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.inkSecondary
                     )
@@ -419,7 +466,7 @@ private fun MainScaffold(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Saves to",
+                                    text = stringResource(Res.string.nearby_saves_to),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = palette.inkSecondary
                                 )
@@ -444,7 +491,13 @@ private fun MainScaffold(
         appState.authState != TelegramAuthState.Closed
     val onPreviewRoute = currentDestination?.hasRoute(Route.Preview::class) == true
     val onProxyRoute = currentDestination?.hasRoute(Route.Proxy::class) == true
-    val showConnectionBanner = clientStarted && !onPreviewRoute && (
+    var connectionBannerDismissed by remember { mutableStateOf(false) }
+    LaunchedEffect(appState.connectionHealth, clientStarted) {
+        if (!clientStarted || appState.connectionHealth == ConnectionHealth.CONNECTED) {
+            connectionBannerDismissed = false
+        }
+    }
+    val showConnectionBanner = clientStarted && !onPreviewRoute && !connectionBannerDismissed && (
         appState.connectionHealth == ConnectionHealth.UNREACHABLE ||
             appState.connectionHealth == ConnectionHealth.OFFLINE ||
             appState.connectionHealth == ConnectionHealth.RECONNECTING
@@ -466,7 +519,14 @@ private fun MainScaffold(
                 currentDestination = currentDestination,
                 activeCollectionType = activeCollectionType,
                 activeSettingsSection = activeSettingsSection,
-                onNavigateRoute = { route -> navigateWorkspaceRoute(navController, route) },
+                onNavigateRoute = { route ->
+                    val requiresTelegram = route is Route.Collection
+                    if (!appState.isTelegramConfigured && requiresTelegram) {
+                        navController.navigateOnce(Route.Onboarding)
+                    } else {
+                        navigateWorkspaceRoute(navController, route)
+                    }
+                },
                 onOpenPairDevices = { showPairDialog = true },
                 onRetryConnection = onRetryConnection
             )
@@ -491,6 +551,7 @@ private fun MainScaffold(
                             showProxyAction = !onProxyRoute,
                             onRetry = onRetryConnection,
                             onOpenProxy = openProxy,
+                            onDismiss = { connectionBannerDismissed = true },
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
                         )
                     }
@@ -543,6 +604,7 @@ private fun MainScaffold(
                             showProxyAction = !onProxyRoute,
                             onRetry = onRetryConnection,
                             onOpenProxy = openProxy,
+                            onDismiss = { connectionBannerDismissed = true },
                             modifier = Modifier
                                 .windowInsetsPadding(WindowInsets.statusBars)
                                 .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
@@ -617,7 +679,7 @@ internal fun NavDestination?.belongsTo(destination: TopLevelDestination, rail: B
 }
 
 @Composable
-private fun ArzhivaStartupSplash() {
+private fun ArzhivaStartupSplash(isPersian: Boolean = false) {
     val palette = LocalArzhivaPalette.current
     Box(
         modifier = Modifier
@@ -651,15 +713,17 @@ private fun ArzhivaStartupSplash() {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        text = if (isPersian) "آرژیوا" else "ARZHIVA",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = if (isPersian) 0.sp else 4.sp,
+                        color = palette.inkPrimary
+                    )
+                }
                 Text(
-                    text = "ARZHIVA",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 4.sp,
-                    color = palette.inkPrimary
-                )
-                Text(
-                    text = "Personal Cloud & Media Hub",
+                    text = if (isPersian) "مدیریت فایل و فضای ابری شخصی" else "Personal Cloud & Media Hub",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.inkSecondary
                 )

@@ -19,16 +19,48 @@ class DesktopDownloadWriter(
         mimeType: String,
         folderPath: String?,
         body: (OutputStream) -> Unit
+    ): String? = write(fileName, mimeType, folderPath, replaceExisting = false, body = body)
+
+    override fun write(
+        fileName: String,
+        mimeType: String,
+        folderPath: String?,
+        replaceExisting: Boolean,
+        body: (OutputStream) -> Unit
     ): String? = runCatching {
         val target = directoryFor(folderPath)
         target.mkdirs()
-        val unique = FileNameUtils.uniqueName(FileNameUtils.sanitize(fileName)) { candidate ->
-            File(target, candidate).exists()
+        val sanitized = FileNameUtils.sanitize(fileName)
+        val resolvedName = if (replaceExisting) {
+            File(target, sanitized).delete()
+            sanitized
+        } else {
+            FileNameUtils.uniqueName(sanitized) { candidate ->
+                File(target, candidate).exists()
+            }
         }
-        val destination = File(target, unique)
+        val destination = File(target, resolvedName)
         destination.outputStream().use(body)
         destination.absolutePath
     }.getOrNull()
+
+    override fun findExistingPath(fileName: String, folderPath: String?): String? {
+        val target = File(directoryFor(folderPath), FileNameUtils.sanitize(fileName))
+        return target.takeIf { it.exists() && it.isFile }?.absolutePath
+    }
+
+    override fun deleteExisting(localPath: String?, fileName: String?, folderPath: String?): Boolean {
+        var deleted = false
+        if (!localPath.isNullOrBlank()) {
+            val f = File(localPath)
+            if (f.exists() && f.delete()) deleted = true
+        }
+        if (!fileName.isNullOrBlank()) {
+            val f = File(directoryFor(folderPath), FileNameUtils.sanitize(fileName))
+            if (f.exists() && f.delete()) deleted = true
+        }
+        return deleted
+    }
 
     override fun openPartial(
         fileName: String,

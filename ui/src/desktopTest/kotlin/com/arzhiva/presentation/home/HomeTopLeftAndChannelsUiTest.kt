@@ -7,6 +7,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasScrollToKeyAction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.paging.PagingData
 import org.junit.rules.RuleChain
@@ -167,6 +170,119 @@ class HomeTopLeftAndChannelsUiTest {
     }
 
     @Test
+    fun `Home top bar shows Support icon and explicit Clouds button, and unlocks Supporter badge`() {
+        val homeVm = buildHomeVm(hasSupportedDevelopment = false)
+        var openedChannels = 0
+
+        composeRule.setContent {
+            ProvideUiTestEnvironment {
+                HomeScreen(
+                    onOpenFile = { _, _ -> },
+                    onOpenFolder = {},
+                    onOpenMyData = {},
+                    onOpenTransfers = {},
+                    onOpenChannels = { openedChannels++ },
+                    onOpenBackupSettings = {},
+                    onOpenSecuritySettings = {},
+                    viewModel = homeVm
+                )
+            }
+        }
+
+        testDispatcher.scheduler.advanceTimeBy(200L)
+        testDispatcher.scheduler.runCurrent()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("Support ARZHIVA").assertExists()
+        composeRule.onNodeWithContentDescription("Clouds & Drives").performClick()
+        assertEquals(1, openedChannels)
+
+        homeVm.markSupportedDevelopment()
+        testDispatcher.scheduler.advanceTimeBy(200L)
+        testDispatcher.scheduler.runCurrent()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Supporter ✨").assertExists()
+    }
+
+    @Test
+    fun `Home renders live Google Drive cloud quota equally alongside other clouds`() {
+        val gdrive = StorageSource(
+            id = "gdrive:1",
+            type = StorageProviderType.GOOGLE_DRIVE,
+            displayName = "My Google Drive",
+            isEnabled = true
+        )
+        val homeVm = buildHomeVm(
+            customSources = listOf(
+                StorageSource(
+                    id = "local:device",
+                    type = StorageProviderType.LOCAL,
+                    displayName = "This Device",
+                    rootPath = "/home/user",
+                    isEnabled = true,
+                    isDefault = true
+                ),
+                gdrive
+            ),
+            quotas = mapOf("gdrive:1" to (14L * 1024 * 1024 * 1024 to 15L * 1024 * 1024 * 1024))
+        )
+
+        composeRule.setContent {
+            ProvideUiTestEnvironment {
+                HomeScreen(
+                    onOpenFile = { _, _ -> },
+                    onOpenFolder = {},
+                    onOpenMyData = {},
+                    onOpenTransfers = {},
+                    onOpenChannels = {},
+                    onOpenBackupSettings = {},
+                    onOpenSecuritySettings = {},
+                    viewModel = homeVm
+                )
+            }
+        }
+
+        testDispatcher.scheduler.advanceTimeBy(500L)
+        testDispatcher.scheduler.runCurrent()
+        composeRule.waitForIdle()
+
+        composeRule.onAllNodesWithText("My Google Drive").fetchSemanticsNodes().isNotEmpty().let {
+            assertEquals(true, it)
+        }
+        assertEquals(1L * 1024 * 1024 * 1024, homeVm.uiState.value.cloudQuotas["gdrive:1"]?.usedBytes)
+        assertEquals(15L * 1024 * 1024 * 1024, homeVm.uiState.value.cloudQuotas["gdrive:1"]?.totalBytes)
+    }
+
+    @Test
+    fun `backup paused banner stays hidden when auto backup is disabled by default`() {
+        val homeVm = buildHomeVm(
+            missingCriticalPermissions = listOf(AppPermission.MEDIA_IMAGES, AppPermission.ALL_FILES)
+        )
+
+        composeRule.setContent {
+            ProvideUiTestEnvironment(requiresPermissions = true) {
+                HomeScreen(
+                    onOpenFile = { _, _ -> },
+                    onOpenFolder = {},
+                    onOpenMyData = {},
+                    onOpenTransfers = {},
+                    onOpenChannels = {},
+                    onOpenBackupSettings = {},
+                    onOpenSecuritySettings = {},
+                    viewModel = homeVm
+                )
+            }
+        }
+
+        testDispatcher.scheduler.advanceTimeBy(200L)
+        testDispatcher.scheduler.runCurrent()
+        composeRule.waitForIdle()
+        assertEquals(emptyList<AppPermission>(), homeVm.uiState.value.missingPermissions)
+        assertEquals(null, homeVm.uiState.value.backupHold)
+        composeRule.onAllNodesWithText("Backup is paused").assertCountEquals(0)
+    }
+
+    @Test
     fun `clicking DriveAvatarSwitcher invokes onClick even when vertical cycling is enabled`() {
         val channel = DriveChannel(
             chatId = 100L,
@@ -215,29 +331,27 @@ class HomeTopLeftAndChannelsUiTest {
 
         // Duplicate `tg:100` StorageSource must not be rendered twice alongside Telegram channel "Main Vault".
         composeRule.onAllNodesWithText("Main Vault").assertCountEquals(1)
-        composeRule.onNodeWithText("This Device").assertExists()
         composeRule.onNodeWithText("Cloudflare R2").assertExists()
-        composeRule.onNodeWithText("Storage Health").assertExists()
+        composeRule.onNodeWithText("Connect a New Cloud").assertExists()
         composeRule.onNodeWithText("Local WebDAV Drive").assertDoesNotExist()
         composeRule.onNodeWithText("Share via Browser & WebDAV").assertDoesNotExist()
 
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("This Device"))
+        composeRule.onNodeWithText("This Device").assertExists()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Storage Health"))
+        composeRule.onNodeWithText("Storage Health").assertExists()
+
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Main Vault"))
         composeRule.onNodeWithText("Main Vault").performClick()
         assertEquals(listOf("tg:100"), openedSources)
     }
 
     @Test
-    fun `ChannelsScreen shows Android Files bridge and File Manager action on WebDAV`() {
+    fun `ChannelsScreen omits redundant WebDAV bridge card moved to Send`() {
         val channelsVm = buildChannelsVm()
-        var openedFilesApp = false
 
         composeRule.setContent {
-            ProvideUiTestEnvironment(
-                requiresPermissions = true,
-                onOpenSystemFilesApp = {
-                    openedFilesApp = true
-                    true
-                }
-            ) {
+            ProvideUiTestEnvironment(requiresPermissions = true) {
                 ChannelsScreen(
                     onBack = {},
                     viewModel = channelsVm
@@ -245,9 +359,8 @@ class HomeTopLeftAndChannelsUiTest {
             }
         }
 
-        composeRule.onNodeWithText("Phone Files App & External WebDAV").assertExists()
-        composeRule.onNodeWithText("Open System Files App").performScrollTo().performClick()
-        org.junit.Assert.assertTrue(openedFilesApp)
+        composeRule.onNodeWithText("Phone Files App & External WebDAV").assertDoesNotExist()
+        composeRule.onNodeWithText("Open System Files App").assertDoesNotExist()
         composeRule.onNodeWithText("Local WebDAV Drive").assertDoesNotExist()
     }
 
@@ -354,16 +467,23 @@ class HomeTopLeftAndChannelsUiTest {
         }
     }
 
-    private fun buildHomeVm(): HomeViewModel {
+    private fun buildHomeVm(
+        missingCriticalPermissions: List<AppPermission> = emptyList(),
+        hasSupportedDevelopment: Boolean = false,
+        customSources: List<StorageSource>? = null,
+        quotas: Map<String, Pair<Long, Long>> = emptyMap()
+    ): HomeViewModel {
         val fileRepo = StubFileRepository()
         val transferRepo = StubTransferRepository()
-        val settings = StubSettingsRepository()
+        val settings = StubSettingsRepository(
+            UserPreferences(storageChatId = null, hasSupportedDevelopment = hasSupportedDevelopment)
+        )
         val chRepo = object : ChannelRepository by unused() {
             override fun observeChannels() = flowOf(emptyList<DriveChannel>())
             override fun observeActiveChannel() = flowOf<DriveChannel?>(null)
             override fun observeActiveChannelId() = flowOf<Long?>(null)
         }
-        val sourceRepo = StubStorageSourceRepository()
+        val sourceRepo = StubStorageSourceRepository(customSources = customSources, quotas = quotas)
         val dispatchers = object : DispatcherProvider {
             override val io = testDispatcher
             override val default = testDispatcher
@@ -391,7 +511,7 @@ class HomeTopLeftAndChannelsUiTest {
                 override fun currentStatus() = NetworkStatus.UNMETERED
             },
             permissionChecker = object : PermissionChecker by unused() {
-                override fun missingCritical() = emptyList<AppPermission>()
+                override fun missingCritical() = missingCriticalPermissions
             },
             appLockManager = AppLockManager(settings),
             settingsRepository = settings,
@@ -444,8 +564,10 @@ class HomeTopLeftAndChannelsUiTest {
         )
     }
 
-    private class StubSettingsRepository : SettingsRepository {
-        private val state = MutableStateFlow(UserPreferences(storageChatId = null))
+    private class StubSettingsRepository(
+        initial: UserPreferences = UserPreferences(storageChatId = null)
+    ) : SettingsRepository {
+        private val state = MutableStateFlow(initial)
         override val preferences: Flow<UserPreferences> = state.asStateFlow()
         override suspend fun update(transform: (UserPreferences) -> UserPreferences) {
             state.update(transform)
@@ -473,8 +595,11 @@ class HomeTopLeftAndChannelsUiTest {
         override fun observeReclaimableBytes(): Flow<Long> = flowOf(0L)
     }
 
-    private class StubStorageSourceRepository : StorageSourceRepository by unused() {
-        private val items = listOf(
+    private class StubStorageSourceRepository(
+        customSources: List<StorageSource>? = null,
+        private val quotas: Map<String, Pair<Long, Long>> = emptyMap()
+    ) : StorageSourceRepository by unused() {
+        private val items = customSources ?: listOf(
             StorageSource(
                 id = "local:device",
                 type = StorageProviderType.LOCAL,
@@ -502,5 +627,7 @@ class HomeTopLeftAndChannelsUiTest {
         override fun observeEnabledSources() = flowOf(items)
         override suspend fun getSources() = items
         override suspend fun ensureLocalSource() = items.first()
+        override suspend fun freeAndTotalBytes(sourceId: String, path: String?): Pair<Long, Long>? =
+            quotas[sourceId]
     }
 }

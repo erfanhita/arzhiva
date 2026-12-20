@@ -76,4 +76,13 @@ object PreferenceKeys {
     val PREFERRED_SYNC_CHAT_ID = longPreferencesKey("preferred_sync_chat_id")
     val SYNCED_DEVICES_JSON = stringPreferencesKey("synced_devices_json")
     val HIDE_FREE_SPACE_BANNER = booleanPreferencesKey("hide_free_space_banner")
+    val DL_CONNECTIONS_PER_FILE = intPreferencesKey("dl_connections_per_file")
+    val DL_MAX_CONCURRENT = intPreferencesKey("dl_max_concurrent")
+    val DL_SPEED_LIMIT_KBPS = intPreferencesKey("dl_speed_limit_kbps")
+    val DL_WIFI_ONLY = booleanPreferencesKey("dl_wifi_only")
+    val DL_AUTO_CATEGORIZE = booleanPreferencesKey("dl_auto_categorize")
+    val HAS_SUPPORTED_DEVELOPMENT = booleanPreferencesKey("has_supported_development")
+    val LAST_ANNOUNCEMENT_CHECK_AT = longPreferencesKey("last_announcement_check_at")
+    val DISMISSED_ANNOUNCEMENT_IDS = stringSetPreferencesKey("dismissed_announcement_ids")
+    val NOTIFIED_ANNOUNCEMENT_IDS = stringSetPreferencesKey("notified_announcement_ids")
 }

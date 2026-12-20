@@ -65,6 +65,7 @@ fun SettingsSectionScreen(
     onOpenExclusions: () -> Unit,
     onOpenProxy: () -> Unit,
     onLoggedOut: () -> Unit,
+    onConnectTelegram: () -> Unit = {},
     viewModel: SettingsViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -134,6 +135,7 @@ fun SettingsSectionScreen(
                             when (section) {
                                 SettingsSectionType.ACCOUNT -> AccountSection(
                                     onPickChannel = onOpenChannels,
+                                    onConnectTelegram = onConnectTelegram,
                                     state = state,
                                     viewModel = viewModel,
                                     onLogout = { confirmLogout = true }

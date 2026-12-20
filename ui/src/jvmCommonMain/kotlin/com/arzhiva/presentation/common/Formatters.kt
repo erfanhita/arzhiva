@@ -19,7 +19,7 @@ object Formatters {
         return if (exponent == 0) {
             "$value B"
         } else {
-            String.format(Locale.getDefault(), "%.1f %s", scaled, units[exponent])
+            String.format(Locale.US, "%.1f %s", scaled, units[exponent])
         }
     }
 
@@ -32,7 +32,7 @@ object Formatters {
         "${(fraction.coerceIn(0f, 1f) * 100).roundToInt()}%"
 
     fun date(epochMillis: Long): String =
-        DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(epochMillis))
+        DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.US).format(Date(epochMillis))
 
     fun dayStart(epochMillis: Long): Long = Calendar.getInstance().apply {
         timeInMillis = epochMillis
@@ -49,13 +49,13 @@ object Formatters {
             days == 1 -> DayBucket.Yesterday
             days <= 7 -> DayBucket.DaysAgo(days)
             else -> DayBucket.Absolute(
-                SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(dayStartMillis))
+                SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(dayStartMillis))
             )
         }
     }
 
     fun dateTime(epochMillis: Long): String =
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.US)
             .format(Date(epochMillis))
 
     fun duration(durationMs: Long): String {
@@ -64,9 +64,9 @@ object Formatters {
         val minutes = (totalSeconds % 3600) / 60
         val seconds = totalSeconds % 60
         return if (hours > 0) {
-            String.format(Locale.getDefault(), "%d:%02d:%02d", hours, minutes, seconds)
+            String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
         } else {
-            String.format(Locale.getDefault(), "%d:%02d", minutes, seconds)
+            String.format(Locale.US, "%d:%02d", minutes, seconds)
         }
     }
 

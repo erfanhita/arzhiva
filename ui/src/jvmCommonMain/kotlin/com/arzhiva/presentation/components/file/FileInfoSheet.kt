@@ -54,6 +54,8 @@ import com.arzhiva.resources.info_type
 import com.arzhiva.resources.info_yes
 import java.util.Locale
 import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_remove
+import com.arzhiva.resources.dlg_version_history
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -214,7 +216,7 @@ fun FileInfoSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Version History (${versions.size})",
+                                text = stringResource(Res.string.dlg_version_history, versions.size),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = palette.inkPrimary
                             )
@@ -238,7 +240,7 @@ fun FileInfoSheet(
                                     }
                                     onDeleteVersion?.let { del ->
                                         ArzhivaSecondaryButton(
-                                            text = "Remove",
+                                            text = stringResource(Res.string.common_remove),
                                             tone = ArzhivaTone.DANGER,
                                             onClick = { del(version.versionId) }
                                         )

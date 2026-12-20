@@ -13,6 +13,7 @@ import com.arzhiva.data.local.dao.FileVersionDao
 import com.arzhiva.data.local.dao.ProxyDao
 import com.arzhiva.data.local.dao.FolderDao
 import com.arzhiva.data.local.dao.FolderTombstoneDao
+import com.arzhiva.data.local.dao.MediaDownloadDao
 import com.arzhiva.data.local.dao.PendingDeleteDao
 import com.arzhiva.data.local.dao.StorageChannelDao
 import com.arzhiva.data.local.dao.StorageSourceDao
@@ -33,6 +34,7 @@ import com.arzhiva.data.local.entity.FileVersionEntity
 import com.arzhiva.data.local.entity.ProxyEntity
 import com.arzhiva.data.local.entity.FolderEntity
 import com.arzhiva.data.local.entity.FolderTombstoneEntity
+import com.arzhiva.data.local.entity.MediaDownloadEntity
 import com.arzhiva.data.local.entity.PendingDeleteEntity
 import com.arzhiva.data.local.entity.StorageChannelEntity
 import com.arzhiva.data.local.entity.StorageSourceEntity
@@ -62,9 +64,10 @@ import com.arzhiva.data.local.entity.UnifiedSearchFtsEntity
         FileVersionEntity::class,
         TagEntity::class,
         FileTagEntity::class,
-        UnifiedSearchFtsEntity::class
+        UnifiedSearchFtsEntity::class,
+        MediaDownloadEntity::class
     ],
-    version = 21,
+    version = 23,
     exportSchema = true
 )
 @ConstructedBy(TeleDriveDatabaseConstructor::class)
@@ -86,6 +89,7 @@ abstract class TeleDriveDatabase : RoomDatabase() {
     abstract fun fileVersionDao(): FileVersionDao
     abstract fun tagDao(): TagDao
     abstract fun unifiedSearchFtsDao(): UnifiedSearchFtsDao
+    abstract fun mediaDownloadDao(): MediaDownloadDao
 
     companion object {
         const val NAME = "teledrive.db"

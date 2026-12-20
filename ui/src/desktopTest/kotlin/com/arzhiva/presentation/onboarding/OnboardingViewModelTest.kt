@@ -48,30 +48,24 @@ class OnboardingViewModelTest {
     }
 
     @Test
-    fun `a failed drive refresh is shown instead of creating a duplicate drive`() = runTest(dispatcher) {
+    fun `when TelegramAuthState becomes Ready onboarding finishes immediately`() = runTest(dispatcher) {
         val auth = FakeAuth()
-        val channels = FakeChannels(
-            refreshResult = AppResult.Failure(
-                AppError.TelegramError(408, "Telegram did not respond")
-            )
-        )
+        val channels = FakeChannels(AppResult.Success(emptyList()))
+        val settings = FakeSettings()
         val viewModel = OnboardingViewModel(
             telegramAuthRepository = auth,
-            settingsRepository = unused(),
+            settingsRepository = settings,
             syncRepository = unused(),
             maintenanceScheduler = unused(),
             channelRepository = channels,
-            standardFolderPaths = unused(),
-            platformCapabilities = FakeCapabilities
+            standardFolderPaths = FakeFolders,
+            platformCapabilities = FakeBackupCapabilities
         )
 
         auth.state.value = TelegramAuthState.Ready
         advanceUntilIdle()
 
-        val state = viewModel.uiState.value
-        assertEquals(OnboardingStep.CHANNEL_SELECT, state.step)
-        assertNotNull(state.error)
-        assertEquals(0, channels.createCalls)
+        assertEquals(OnboardingStep.DONE, viewModel.uiState.value.step)
     }
 
     @Test
@@ -125,7 +119,7 @@ class OnboardingViewModelTest {
     }
 
     @Test
-    fun `pressing back from step 2 returns to welcome instead of exiting`() = runTest(dispatcher) {
+    fun `initial step is API_CREDENTIALS and cannot go back`() = runTest(dispatcher) {
         val viewModel = OnboardingViewModel(
             telegramAuthRepository = FakeAuth(hasEnv = false),
             settingsRepository = unused(),
@@ -136,54 +130,59 @@ class OnboardingViewModelTest {
             platformCapabilities = FakeCapabilities
         )
 
-        assertEquals(OnboardingStep.WELCOME, viewModel.uiState.value.step)
-        assertFalse(viewModel.goBack())
-
-        viewModel.start()
         assertEquals(OnboardingStep.API_CREDENTIALS, viewModel.uiState.value.step)
-        assertTrue(viewModel.uiState.value.canGoBack)
-
-        assertTrue(viewModel.goBack())
-        assertEquals(OnboardingStep.WELCOME, viewModel.uiState.value.step)
+        assertFalse(viewModel.uiState.value.canGoBack)
+        assertFalse(viewModel.goBack())
     }
 
+
+
     @Test
-    fun `when account has no drives step 6 asks for optional name and photo and step 7 defaults all toggles off`() = runTest(dispatcher) {
+    fun `goBack is ignored and never restarts authentication once Ready`() = runTest(dispatcher) {
         val auth = FakeAuth()
+        auth.state.value = TelegramAuthState.WaitingForCode(
+            phoneNumber = "+15551234",
+            channel = com.arzhiva.core.telegram.CodeDeliveryChannel.TELEGRAM_APP,
+            codeLength = 5,
+            resendTimeoutSeconds = 60
+        )
         val channels = FakeChannels(AppResult.Success(emptyList()))
         val settings = FakeSettings()
+        val syncRepo = object : com.arzhiva.domain.repository.SyncRepository by unused() {
+            override suspend fun fullResync(): AppResult<com.arzhiva.domain.repository.SyncStats> =
+                AppResult.Success(com.arzhiva.domain.repository.SyncStats(0, 0, 0, 0))
+        }
+        val scheduler = object : com.arzhiva.core.transfer.MaintenanceScheduler by unused() {
+            override fun scheduleAll(
+                backupEnabled: Boolean,
+                backupIntervalHours: Int,
+                wifiOnly: Boolean,
+                chargingOnly: Boolean,
+                instantBackup: Boolean,
+                updateChecks: Boolean
+            ) = Unit
+        }
         val viewModel = OnboardingViewModel(
             telegramAuthRepository = auth,
             settingsRepository = settings,
-            syncRepository = unused(),
-            maintenanceScheduler = unused(),
+            syncRepository = syncRepo,
+            maintenanceScheduler = scheduler,
             channelRepository = channels,
             standardFolderPaths = FakeFolders,
             platformCapabilities = FakeBackupCapabilities
         )
+        advanceUntilIdle()
+        assertEquals(OnboardingStep.CODE, viewModel.uiState.value.step)
 
         auth.state.value = TelegramAuthState.Ready
+        assertFalse(viewModel.goBack())
+        assertEquals(0, auth.restartCalls)
+
         advanceUntilIdle()
-
-        val selectState = viewModel.uiState.value
-        assertEquals(OnboardingStep.CHANNEL_SELECT, selectState.step)
-        assertTrue(selectState.needsDriveCreation)
-        assertEquals(0, channels.createCalls)
-
-        viewModel.createFirstDrive("My Vault", "/tmp/avatar.jpg")
-        advanceUntilIdle()
-
-        assertEquals(1, channels.createCalls)
-        assertEquals("My Vault", channels.lastCreatedLabel)
-        assertEquals("/tmp/avatar.jpg", channels.lastPhotoPath)
-
-        val backupState = viewModel.uiState.value
-        assertEquals(OnboardingStep.BACKUP_SETUP, backupState.step)
-        assertFalse(backupState.backupDcim)
-        assertFalse(backupState.backupPictures)
-        assertFalse(backupState.backupMovies)
-        assertFalse(backupState.autoBackupEnabled)
-        assertFalse(backupState.wifiOnly)
+        assertEquals(OnboardingStep.DONE, viewModel.uiState.value.step)
+        assertFalse(viewModel.uiState.value.canGoBack)
+        assertFalse(viewModel.goBack())
+        assertEquals(0, auth.restartCalls)
     }
 
     @Test
@@ -200,8 +199,13 @@ class OnboardingViewModelTest {
         val state = MutableStateFlow<TelegramAuthState>(TelegramAuthState.Initializing)
         var startFromStoredCalls = 0
         var qrRequestCalls = 0
+        var restartCalls = 0
         override val authState: StateFlow<TelegramAuthState> = state
         override fun hasEnvCredentials(): Boolean = hasEnv
+        override suspend fun restartAuthentication(): AppResult<Unit> {
+            restartCalls++
+            return AppResult.Success(Unit)
+        }
         override suspend fun startFromStoredCredentials(): AppResult<Boolean> {
             startFromStoredCalls++
             state.value = TelegramAuthState.WaitingForPhoneNumber

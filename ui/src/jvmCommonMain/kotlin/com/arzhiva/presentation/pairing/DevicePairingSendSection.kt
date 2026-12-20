@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,6 +89,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.viewmodel.koinViewModel
+import com.arzhiva.resources.Res
+import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.pair_6digit_pin_caps
+import com.arzhiva.resources.pair_copy_ip
+import com.arzhiva.resources.pair_qr_send_cd
+import com.arzhiva.resources.pair_include_enc_key
+import com.arzhiva.resources.pair_include_enc_key_desc
+import com.arzhiva.resources.pair_new_pin
+import com.arzhiva.resources.pair_receiver_auto
+import com.arzhiva.resources.pair_receiver_pin
+import com.arzhiva.resources.pair_restricted_net_desc
+import com.arzhiva.resources.pair_restricted_net_title
+import com.arzhiva.resources.pair_scan_other_qr
+import com.arzhiva.resources.pair_send_account
+import com.arzhiva.resources.pair_send_straight
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -123,7 +139,7 @@ internal fun SendPairingBody(
     pushSuccess?.let { sent ->
         ArzhivaInlineBanner(
             title = sent,
-            subtitle = "The receiving device will complete import automatically.",
+            subtitle = stringResource(Res.string.pair_receiver_auto),
             icon = Icons.Filled.CheckCircle,
             tone = ArzhivaTone.TEAL
         )
@@ -156,7 +172,7 @@ internal fun SendPairingBody(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "6-DIGIT PAIRING PIN",
+                    text = stringResource(Res.string.pair_6digit_pin_caps),
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.inkSecondary
                 )
@@ -165,7 +181,8 @@ internal fun SendPairingBody(
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 2.sp,
-                        fontFeatureSettings = "tnum"
+                        fontFeatureSettings = "tnum",
+                        textDirection = TextDirection.Ltr
                     ),
                     color = palette.accentPrimary
                 )
@@ -188,7 +205,7 @@ internal fun SendPairingBody(
                             ) {
                                 Icon(
                                     Icons.Filled.ContentCopy,
-                                    contentDescription = "Copy IP",
+                                    contentDescription = stringResource(Res.string.pair_copy_ip),
                                     tint = palette.accentPrimary,
                                     modifier = Modifier.size(13.dp)
                                 )
@@ -207,8 +224,8 @@ internal fun SendPairingBody(
 
         if (session.vpnDetected) {
             ArzhivaInlineBanner(
-                title = "VPN detected",
-                subtitle = "Direct Wi-Fi pairing may be blocked by VPN/firewall. Scanning the QR code below always works offline.",
+                title = stringResource(Res.string.pair_restricted_net_title),
+                subtitle = stringResource(Res.string.pair_restricted_net_desc),
                 icon = Icons.Filled.Warning,
                 tone = ArzhivaTone.AMBER
             )
@@ -228,12 +245,12 @@ internal fun SendPairingBody(
             Spacer(Modifier.width(6.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Include vault encryption key",
+                    text = stringResource(Res.string.pair_include_enc_key),
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.inkPrimary
                 )
                 Text(
-                    text = "Protected by the 6-digit PIN so encrypted files unlock automatically.",
+                    text = stringResource(Res.string.pair_include_enc_key_desc),
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.inkSecondary
                 )
@@ -256,7 +273,7 @@ internal fun SendPairingBody(
                 ) {
                     QrCode(
                         content = qrContent,
-                        contentDescription = "Encrypted Arzhiva pairing QR code",
+                        contentDescription = stringResource(Res.string.pair_qr_send_cd),
                         modifier = Modifier.size(216.dp)
                     )
                 }
@@ -273,7 +290,7 @@ internal fun SendPairingBody(
                     onClick = { onCopyText(session.offlineToken, "Sync code copied") }
                 )
                 ArzhivaSecondaryButton(
-                    text = "New PIN",
+                    text = stringResource(Res.string.pair_new_pin),
                     icon = Icons.Filled.Refresh,
                     onClick = onRefresh
                 )
@@ -295,7 +312,7 @@ internal fun SendPairingBody(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Send straight to a waiting PC or Phone",
+                            text = stringResource(Res.string.pair_send_straight),
                             style = MaterialTheme.typography.titleSmall,
                             color = palette.inkPrimary,
                             modifier = Modifier.weight(1f)
@@ -316,7 +333,7 @@ internal fun SendPairingBody(
 
                     if (supportsCameraScan) {
                         ArzhivaPrimaryButton(
-                            text = "Scan Other Device QR",
+                            text = stringResource(Res.string.pair_scan_other_qr),
                             icon = Icons.Filled.QrCodeScanner,
                             enabled = !working,
                             loading = working,
@@ -375,15 +392,15 @@ internal fun SendPairingBody(
                             ) {
                                 ArzhivaGlassTextField(
                                     value = receiverPin,
-                                    onValueChange = { receiverPin = it.filter(Char::isDigit).take(6) },
+                                    onValueChange = { receiverPin = DevicePairingCodec.normalizePin(it).take(6) },
                                     placeholder = "123456",
-                                    label = "Receiver PIN",
+                                    label = stringResource(Res.string.pair_receiver_pin),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                                     forceLtrInput = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 ArzhivaPrimaryButton(
-                                    text = "Send Account",
+                                    text = stringResource(Res.string.pair_send_account),
                                     enabled = !working && receiverPin.length == 6,
                                     loading = working,
                                     onClick = { onPushToReceiver(target, receiverPin) }

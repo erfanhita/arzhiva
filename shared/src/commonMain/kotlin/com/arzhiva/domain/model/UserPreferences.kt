@@ -66,11 +66,20 @@ data class UserPreferences(
     val lastUpdateCheckAt: Long = 0L,
     val notifiedUpdateVersion: String = "",
     val skippedUpdateVersion: String = "",
+    val lastAnnouncementCheckAt: Long = 0L,
+    val dismissedAnnouncementIds: Set<String> = emptySet(),
+    val notifiedAnnouncementIds: Set<String> = emptySet(),
 
     val proxyEnabled: Boolean = false,
     val activeProxyId: String = "",
     val syncConflictPolicy: SyncConflictPolicy = SyncConflictPolicy.KEEP_BOTH,
     val preferredSyncChatId: Long? = null,
     val syncedDevices: List<SyncedDeviceRecord> = emptyList(),
-    val hideFreeSpaceBanner: Boolean = false
+    val hideFreeSpaceBanner: Boolean = false,
+    val dlConnectionsPerFile: Int = 8,
+    val dlMaxConcurrent: Int = 3,
+    val dlSpeedLimitKbps: Int = 0,
+    val dlWifiOnly: Boolean = false,
+    val dlAutoCategorize: Boolean = false,
+    val hasSupportedDevelopment: Boolean = false
 )

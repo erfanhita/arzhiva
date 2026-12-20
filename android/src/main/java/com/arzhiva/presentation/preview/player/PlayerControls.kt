@@ -127,6 +127,7 @@ fun PlayerControls(
     onEnterPip: (() -> Unit)? = null,
     onPreferredAudioLanguage: (String) -> Unit = {},
     onPreferredSubtitleLanguage: (String) -> Unit = {},
+    onMenuOpenChanged: (Boolean) -> Unit = {},
     playFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
@@ -220,6 +221,11 @@ fun PlayerControls(
 
     LaunchedEffect(visible) {
         if (!visible) expanded = false
+    }
+
+    val anyOverlayOpen = expanded || showSpeeds || showAudioTracks || showTextTracks
+    LaunchedEffect(anyOverlayOpen) {
+        onMenuOpenChanged(anyOverlayOpen)
     }
 
     AnimatedVisibility(
@@ -435,53 +441,55 @@ fun PlayerControls(
                             .padding(bottom = 8.dp)
                     )
                 }
-                Slider(
-                    value = scrubTarget ?: position.toFloat(),
-                    onValueChange = { value ->
-                        onInteraction()
-                        scrubTarget = value
-                    },
-                    onValueChangeFinished = {
-                        scrubTarget?.let { target ->
-                            val millis = target.toLong()
-                            position = millis
-                            pendingSeek = millis
-                            player.seekTo(millis)
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Slider(
+                        value = scrubTarget ?: position.toFloat(),
+                        onValueChange = { value ->
+                            onInteraction()
+                            scrubTarget = value
+                        },
+                        onValueChangeFinished = {
+                            scrubTarget?.let { target ->
+                                val millis = target.toLong()
+                                position = millis
+                                pendingSeek = millis
+                                player.seekTo(millis)
+                            }
+                            scrubTarget = null
+                        },
+                        valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+                        thumb = {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = THUMB_WIDTH, height = THUMB_HEIGHT)
+                                    .background(
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shape = CircleShape
+                                    )
+                            )
                         }
-                        scrubTarget = null
-                    },
-                    valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
-                    thumb = {
-                        Box(
-                            modifier = Modifier
-                                .size(width = THUMB_WIDTH, height = THUMB_HEIGHT)
-                                .background(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shape = CircleShape
-                                )
-                        )
-                    }
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = Formatters.duration(scrubTarget?.toLong() ?: position),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = playerContentColor()
                     )
-                    Spacer(modifier = Modifier.weight(1f))
-                    if (speed != 1f) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = speedLabel(speed),
+                            text = Formatters.duration(scrubTarget?.toLong() ?: position),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = playerContentColor()
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        if (speed != 1f) {
+                            Text(
+                                text = speedLabel(speed),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = playerSecondaryColor()
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                        Text(
+                            text = Formatters.duration(duration),
                             style = MaterialTheme.typography.labelLarge,
                             color = playerSecondaryColor()
                         )
-                        Spacer(modifier = Modifier.weight(1f))
                     }
-                    Text(
-                        text = Formatters.duration(duration),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = playerSecondaryColor()
-                    )
                 }
             }
         }
@@ -612,90 +620,93 @@ private fun TransportRow(
     playFocusRequester: FocusRequester?,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(
-            onClick = {
-                onInteraction()
-                player.seekTo((player.currentPosition - SEEK_STEP_MS).coerceAtLeast(0))
-            },
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
-                contentColor = playerContentColor()
-            )
+    // Media playback transport (-10s / Play / +10s) must always follow LTR direction.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Filled.Replay10,
-                contentDescription = stringResource(Res.string.preview_back_10_seconds)
-            )
-        }
-        FilledIconButton(
-            onClick = {
-                onInteraction()
-                when {
-                    ended -> {
-                        player.seekTo(0)
-                        player.play()
-                    }
-
-                    player.isPlaying -> player.pause()
-                    else -> player.play()
-                }
-            },
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
-                contentColor = playerContentColor()
-            ),
-            modifier = Modifier
-                .size(PLAY_BUTTON_SIZE)
-                .then(
-                    if (playFocusRequester != null) {
-                        Modifier.focusRequester(playFocusRequester)
-                    } else {
-                        Modifier
-                    }
+            IconButton(
+                onClick = {
+                    onInteraction()
+                    player.seekTo((player.currentPosition - SEEK_STEP_MS).coerceAtLeast(0))
+                },
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
+                    contentColor = playerContentColor()
                 )
-        ) {
-            if (waiting) {
-                CircularProgressIndicator(
-                    color = LocalContentColor.current,
-                    strokeWidth = 2.5.dp,
-                    modifier = Modifier.size(PLAY_ICON_SIZE)
-                )
-            } else {
+            ) {
                 Icon(
-                    imageVector = when {
-                        ended -> Icons.Filled.Replay
-                        playing -> Icons.Filled.Pause
-                        else -> Icons.Filled.PlayArrow
-                    },
-                    contentDescription = when {
-                        ended -> stringResource(Res.string.player_replay)
-                        playing -> stringResource(Res.string.player_pause)
-                        else -> stringResource(Res.string.player_play)
-                    },
-                    modifier = Modifier.size(PLAY_ICON_SIZE)
+                    Icons.Filled.Replay10,
+                    contentDescription = stringResource(Res.string.preview_back_10_seconds)
                 )
             }
-        }
-        IconButton(
-            onClick = {
-                onInteraction()
-                val limit = player.duration.coerceAtLeast(0)
-                player.seekTo((player.currentPosition + SEEK_STEP_MS).coerceAtMost(limit))
-            },
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
-                contentColor = playerContentColor()
-            )
-        ) {
-            Icon(
-                Icons.Filled.Forward10,
-                contentDescription = stringResource(Res.string.preview_forward_10_seconds)
-            )
+            FilledIconButton(
+                onClick = {
+                    onInteraction()
+                    when {
+                        ended -> {
+                            player.seekTo(0)
+                            player.play()
+                        }
+
+                        player.isPlaying -> player.pause()
+                        else -> player.play()
+                    }
+                },
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
+                    contentColor = playerContentColor()
+                ),
+                modifier = Modifier
+                    .size(PLAY_BUTTON_SIZE)
+                    .then(
+                        if (playFocusRequester != null) {
+                            Modifier.focusRequester(playFocusRequester)
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                if (waiting) {
+                    CircularProgressIndicator(
+                        color = LocalContentColor.current,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(PLAY_ICON_SIZE)
+                    )
+                } else {
+                    Icon(
+                        imageVector = when {
+                            ended -> Icons.Filled.Replay
+                            playing -> Icons.Filled.Pause
+                            else -> Icons.Filled.PlayArrow
+                        },
+                        contentDescription = when {
+                            ended -> stringResource(Res.string.player_replay)
+                            playing -> stringResource(Res.string.player_pause)
+                            else -> stringResource(Res.string.player_play)
+                        },
+                        modifier = Modifier.size(PLAY_ICON_SIZE)
+                    )
+                }
+            }
+            IconButton(
+                onClick = {
+                    onInteraction()
+                    val limit = player.duration.coerceAtLeast(0)
+                    player.seekTo((player.currentPosition + SEEK_STEP_MS).coerceAtMost(limit))
+                },
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
+                    contentColor = playerContentColor()
+                )
+            ) {
+                Icon(
+                    Icons.Filled.Forward10,
+                    contentDescription = stringResource(Res.string.preview_forward_10_seconds)
+                )
+            }
         }
     }
 }
@@ -768,4 +779,4 @@ private val THUMB_WIDTH = 5.dp
 private val THUMB_HEIGHT = 26.dp
 private val PLAY_BUTTON_SIZE = 72.dp
 private val PLAY_ICON_SIZE = 36.dp
-private val TOP_BAR_HEIGHT = 64.dp
+private val TOP_BAR_HEIGHT = 104.dp

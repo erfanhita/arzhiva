@@ -5,6 +5,7 @@ import com.arzhiva.core.common.AppResult
 import com.arzhiva.core.common.SafeLog
 import com.arzhiva.core.files.StorageInspector
 import com.arzhiva.core.telegram.TelegramClient
+import com.arzhiva.core.telegram.TelegramConnectionState
 import com.arzhiva.core.telegram.TelegramException
 import com.arzhiva.core.telegram.TelegramLimits
 import com.arzhiva.core.transfer.BackupSessionTracker
@@ -370,17 +371,58 @@ class TransferRepositoryImpl(
 
     override suspend fun retry(id: String) {
         val transfer = transferDao.byId(id) ?: return
-        if (transfer.state == TransferState.FAILED || transfer.state == TransferState.CANCELLED) {
-            transferDao.upsert(
-                transfer.copy(
-                    state = TransferState.QUEUED,
-                    transferredBytes = 0,
-                    errorMessage = null,
-                    updatedAt = System.currentTimeMillis()
-                )
-            )
-            kickWorker()
+        if (transfer.state != TransferState.FAILED && transfer.state != TransferState.CANCELLED) return
+
+        val entity = transfer.fileId?.let { fileDao.byId(it) }
+        if (transfer.type.isIncoming) {
+            val remoteGone = entity == null ||
+                entity.remoteFileId.isNullOrBlank() ||
+                (entity.chatId != null &&
+                    entity.messageId != null &&
+                    runCatching {
+                        telegramClient.chatExists(entity.chatId) == false ||
+                            (telegramClient.connectionState.value == TelegramConnectionState.READY &&
+                                telegramClient.getDocument(entity.chatId, entity.messageId) == null)
+                    }.getOrDefault(false))
+            if (remoteGone) {
+                if (entity != null) {
+                    val hasValidLocal = !entity.localPath.isNullOrBlank() && File(entity.localPath).exists()
+                    if (hasValidLocal) {
+                        fileDao.detachRemote(entity.id)
+                    } else {
+                        fileDao.deleteByIds(listOf(entity.id))
+                    }
+                }
+                transferDao.deleteByIds(listOf(id))
+                syncFileStates()
+                backupSessionTracker.refresh(transfer.backupSessionId)
+                return
+            }
+        } else {
+            val localPath = entity?.localPath ?: transfer.localPath
+            if (localPath.isNullOrBlank() || !File(localPath).exists()) {
+                transferDao.deleteByIds(listOf(id))
+                if (entity != null) {
+                    fileDao.setLocalPath(entity.id, null)
+                    if (entity.messageId == null && entity.trashedAt == null) {
+                        fileDao.deleteByIds(listOf(entity.id))
+                    }
+                }
+                syncFileStates()
+                backupSessionTracker.refresh(transfer.backupSessionId)
+                return
+            }
         }
+
+        transferDao.upsert(
+            transfer.copy(
+                state = TransferState.QUEUED,
+                transferredBytes = 0,
+                errorMessage = null,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        kickWorker()
     }
 
     override suspend fun clearFinished() {
@@ -389,6 +431,7 @@ class TransferRepositoryImpl(
     }
 
     override suspend fun recoverOrphanedTransfers() {
+        transferDao.deleteOrphanedUploads()
         transferDao.requeueRunning()
         syncFileStates()
         kickWorker()

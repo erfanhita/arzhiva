@@ -38,3 +38,8 @@ Key third-party open-source components used by ARZHIVA include:
 - Apache PDFBox (`org.apache.pdfbox:pdfbox`) — Apache License 2.0
 - XZ for Java (`org.tukaani:xz`) — 0BSD / Public Domain
 - VLCJ — GNU GPLv3 runtime bindings
+- youtubedl-android (`io.github.junkfood02.youtubedl-android`) — GNU GPLv3
+- yt-dlp — Unlicense
+- Vazirmatn (`https://github.com/rastikerdar/vazirmatn`) — SIL Open Font License 1.1
+- Cafe Bazaar Poolakey (`com.github.cafebazaar:Poolakey`) — Apache License 2.0
+- Myket Billing Client (`com.github.myketstore:myket-billing-client`) — Apache License 2.0

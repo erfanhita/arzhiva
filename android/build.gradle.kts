@@ -1,4 +1,5 @@
 import com.android.build.api.variant.FilterConfiguration
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -12,18 +13,101 @@ android {
         version = release(37)
     }
 
+    val localProps = Properties().apply {
+        val propsFile = rootProject.file("local.properties")
+        if (propsFile.isFile) {
+            propsFile.inputStream().use { load(it) }
+        }
+    }
+    val envFile = rootProject.file(".env")
+    val dotEnvValues = if (envFile.isFile) {
+        envFile.readLines().mapNotNull { raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@mapNotNull null
+            val idx = line.indexOf('=')
+            if (idx <= 0) return@mapNotNull null
+            line.substring(0, idx).trim() to line.substring(idx + 1).trim().trim('"', '\'')
+        }.toMap()
+    } else {
+        emptyMap()
+    }
+    fun secretProp(key: String): String =
+        providers.gradleProperty(key).orNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: localProps.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: dotEnvValues[key]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv(key)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: ""
+    fun buildConfigString(value: String): String =
+        "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+
+    val baseVersionCode = libs.versions.appVersionCode.get().toInt() * 1000
+
     defaultConfig {
         applicationId = "com.arzhiva.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = libs.versions.appVersionCode.get().toInt()
+        versionCode = baseVersionCode
         versionName = libs.versions.appVersion.get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "store"
+    productFlavors {
+        create("direct") {
+            dimension = "store"
+            buildConfigField("String", "STORE_CHANNEL", "\"direct\"")
+            buildConfigField("String", "DEFAULT_LANGUAGE_CODE", "\"en\"")
+            buildConfigField("boolean", "IS_IRAN_STORE", "false")
+            buildConfigField("String", "IAB_PUBLIC_KEY", "\"\"")
+            buildConfigField("String", "GOOGLE_DRIVE_CLIENT_ID", buildConfigString(secretProp("GOOGLE_DRIVE_ANDROID_CLIENT_ID")))
+        }
+        create("myket") {
+            dimension = "store"
+            applicationIdSuffix = ".myket"
+            versionNameSuffix = "-myket"
+            val marketApplicationId = "ir.mservices.market"
+            val marketBindAddress = "ir.mservices.market.InAppBillingService.BIND"
+            manifestPlaceholders["marketApplicationId"] = marketApplicationId
+            manifestPlaceholders["marketBindAddress"] = marketBindAddress
+            manifestPlaceholders["marketPermission"] = "${marketApplicationId}.BILLING"
+            buildConfigField("String", "STORE_CHANNEL", "\"myket\"")
+            buildConfigField("String", "DEFAULT_LANGUAGE_CODE", "\"fa\"")
+            buildConfigField("boolean", "IS_IRAN_STORE", "true")
+            buildConfigField("String", "IAB_PUBLIC_KEY", buildConfigString(secretProp("MYKET_IAB_PUBLIC_KEY")))
+            buildConfigField(
+                "String",
+                "GOOGLE_DRIVE_CLIENT_ID",
+                buildConfigString(
+                    secretProp("GOOGLE_DRIVE_MYKET_CLIENT_ID")
+                        .ifBlank { secretProp("GOOGLE_DRIVE_ANDROID_CLIENT_ID") }
+                )
+            )
+        }
+        create("bazaar") {
+            dimension = "store"
+            applicationIdSuffix = ".bazaar"
+            versionNameSuffix = "-bazaar"
+            val marketApplicationId = "com.farsitel.bazaar"
+            manifestPlaceholders["marketApplicationId"] = marketApplicationId
+            manifestPlaceholders["marketPermission"] = "com.farsitel.bazaar.permission.PAY_THROUGH_BAZAAR"
+            buildConfigField("String", "STORE_CHANNEL", "\"bazaar\"")
+            buildConfigField("String", "DEFAULT_LANGUAGE_CODE", "\"fa\"")
+            buildConfigField("boolean", "IS_IRAN_STORE", "true")
+            buildConfigField("String", "IAB_PUBLIC_KEY", buildConfigString(secretProp("BAZAAR_IAB_PUBLIC_KEY")))
+            buildConfigField(
+                "String",
+                "GOOGLE_DRIVE_CLIENT_ID",
+                buildConfigString(
+                    secretProp("GOOGLE_DRIVE_BAZAAR_CLIENT_ID")
+                        .ifBlank { secretProp("GOOGLE_DRIVE_ANDROID_CLIENT_ID") }
+                )
+            )
+        }
+    }
+
     androidResources {
-        localeFilters += listOf("en", "es", "in", "id", "it", "pt-rBR", "ru", "zh-rCN")
+        localeFilters += listOf("en", "fa")
     }
 
     val splitAbis = providers.gradleProperty("splitAbis").orNull?.toBoolean() ?: true
@@ -36,20 +120,30 @@ android {
         }
     }
 
-    val ciKeystore = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+    val releaseKeystorePath = secretProp("RELEASE_STORE_FILE").ifBlank { secretProp("KEYSTORE_FILE") }
+    val releaseStorePassword = secretProp("RELEASE_STORE_PASSWORD").ifBlank { secretProp("KEYSTORE_PASSWORD") }
+    val releaseKeyAlias = secretProp("RELEASE_KEY_ALIAS").ifBlank { secretProp("KEY_ALIAS") }
+    val releaseKeyPassword = secretProp("RELEASE_KEY_PASSWORD").ifBlank { secretProp("KEY_PASSWORD") }
+    val hasReleaseSigning = releaseKeystorePath.isNotEmpty() &&
+        releaseStorePassword.isNotEmpty() &&
+        releaseKeyAlias.isNotEmpty() &&
+        releaseKeyPassword.isNotEmpty() &&
+        file(releaseKeystorePath).isFile
     signingConfigs {
         create("release") {
-            if (ciKeystore != null) {
-                storeFile = file(ciKeystore)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
+            if (hasReleaseSigning) {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }
     buildTypes {
         debug {
-            if (ciKeystore != null) {
+            if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
@@ -60,7 +154,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = if (ciKeystore != null) {
+            signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
@@ -87,24 +181,44 @@ android {
                 "META-INF/LICENSE*",
                 "META-INF/NOTICE*",
                 "META-INF/DEPENDENCIES",
-                "DebugProbesKt.bin"
+                "DebugProbesKt.bin",
+                "org/bouncycastle/pqc/legacy/**",
+                "org/fusesource/jansi/**"
             )
         }
     }
 }
 
+val abiVersionBase = libs.versions.appVersionCode.get().toInt() * 1000
+val abiVersionOffsets = mapOf(
+    "armeabi-v7a" to 1,
+    "arm64-v8a" to 2,
+    "x86" to 3,
+    "x86_64" to 4
+)
+
 @Suppress("UnstableApiUsage")
 androidComponents {
     onVariants { variant ->
+        val flavorPrefix = variant.flavorName?.takeIf { it.isNotBlank() && it != "direct" }
+            ?.let { "-$it" }
+            .orEmpty()
         variant.outputs.forEach { output ->
             val abi = output.filters
                 .find { it.filterType == FilterConfiguration.FilterType.ABI }
                 ?.identifier
                 ?: "universal"
+            val versionCodeOffset = abiVersionOffsets[abi] ?: 0
+            output.versionCode.set(abiVersionBase + versionCodeOffset)
             val extension = output.outputFileName.get().substringAfterLast('.')
             output.outputFileName.set(
                 output.versionName.map { version ->
-                    "${rootProject.name}-$version-$abi-${variant.buildType}.$extension"
+                    val effectiveFlavor = if (flavorPrefix.isNotEmpty() && !version.endsWith(flavorPrefix)) {
+                        flavorPrefix
+                    } else {
+                        ""
+                    }
+                    "${rootProject.name}-$version$effectiveFlavor-$abi-${variant.buildType}.$extension"
                 }
             )
         }
@@ -162,6 +276,9 @@ dependencies {
     implementation(libs.simple.storage)
     implementation(libs.androidx.exifinterface)
     implementation(libs.tdlib)
+    implementation(libs.youtubedl.android.library)
+    "bazaarImplementation"(libs.cafebazaar.poolakey)
+    "myketImplementation"(libs.myket.billing)
 
     testImplementation(libs.junit)
     testImplementation(libs.koin.test)

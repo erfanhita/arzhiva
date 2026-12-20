@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.arzhiva.presentation.designsystem.icons.ArzhivaIcons as Icons
 import com.arzhiva.presentation.designsystem.icons.filled.CleaningServices
+import com.arzhiva.presentation.designsystem.icons.filled.Download
 import com.arzhiva.presentation.designsystem.icons.filled.MoreVert
 import com.arzhiva.presentation.designsystem.icons.outlined.SwapVert
 import com.arzhiva.presentation.designsystem.icons.rounded.Cancel
@@ -121,17 +122,30 @@ import com.arzhiva.resources.transfers_pause
 import com.arzhiva.resources.transfers_queued_running_paused_failed
 import com.arzhiva.resources.transfers_resume
 import com.arzhiva.resources.transfers_section_active
+import com.arzhiva.resources.transfers_subtitle_active
+import com.arzhiva.resources.transfers_subtitle_idle
+import com.arzhiva.resources.transfers_subtitle_paused
+import com.arzhiva.resources.transfers_subtitle_queued
 import com.arzhiva.resources.transfers_section_finished
 import com.arzhiva.resources.transfers_section_paused
 import com.arzhiva.resources.transfers_uploads_downloads_appear_here
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import com.arzhiva.resources.common_cancel_cleanup
+import com.arzhiva.resources.tr_cancel_all_title
+import com.arzhiva.resources.tr_media_downloader_cd
+import com.arzhiva.resources.tr_nearby_section
+import com.arzhiva.resources.tr_part_of
+import com.arzhiva.resources.tr_tab_active
+import com.arzhiva.resources.tr_tab_paused
+import com.arzhiva.resources.tr_tab_resumable
 
 @Composable
 fun TransfersScreen(
     onBack: (() -> Unit)? = null,
     onOpenPreview: (String) -> Unit = {},
+    onOpenDownloader: () -> Unit = {},
     viewModel: TransfersViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -163,9 +177,9 @@ fun TransfersScreen(
 
     if (confirmCancelAll) {
         ConfirmDialog(
-            title = "Cancel All & Clean Up?",
+            title = stringResource(Res.string.tr_cancel_all_title),
             message = "Stops all active, paused, and failed transfers and cleans temporary upload data. Your original files are never deleted.",
-            confirmLabel = "Cancel & Clean Up",
+            confirmLabel = stringResource(Res.string.common_cancel_cleanup),
             destructive = true,
             onConfirm = {
                 confirmCancelAll = false
@@ -180,13 +194,11 @@ fun TransfersScreen(
     val aggregateSpeed = remember(state.active) {
         state.active.filter { it.state == TransferState.RUNNING }.sumOf { it.speedBytesPerSecond }
     }
-    val subtitle = remember(aggregateSpeed, state.activeTotal, state.pausedTotal) {
-        when {
-            aggregateSpeed > 0 -> "${state.activeTotal} active · ${Formatters.speed(aggregateSpeed)}"
-            state.activeTotal > 0 -> "${state.activeTotal} queued transfers"
-            state.pausedTotal > 0 -> "${state.pausedTotal} paused · resumable chunks"
-            else -> "20 GiB chunked upload & stream queue"
-        }
+    val subtitle = when {
+        aggregateSpeed > 0 -> stringResource(Res.string.transfers_subtitle_active, state.activeTotal, Formatters.speed(aggregateSpeed))
+        state.activeTotal > 0 -> stringResource(Res.string.transfers_subtitle_queued, state.activeTotal)
+        state.pausedTotal > 0 -> stringResource(Res.string.transfers_subtitle_paused, state.pausedTotal)
+        else -> stringResource(Res.string.transfers_subtitle_idle)
     }
 
     val safeBottom = WindowInsets.navigationBars.union(
@@ -204,6 +216,12 @@ fun TransfersScreen(
                 onBack = onBack,
                 backContentDescription = stringResource(Res.string.common_back),
                 actions = {
+                    ArzhivaGlassIconButton(
+                        icon = Icons.Filled.Download,
+                        contentDescription = stringResource(Res.string.tr_media_downloader_cd),
+                        onClick = onOpenDownloader,
+                        tone = ArzhivaTone.COBALT
+                    )
                     if (state.active.isNotEmpty()) {
                         ArzhivaGlassIconButton(
                             icon = Icons.Rounded.Pause,
@@ -225,7 +243,7 @@ fun TransfersScreen(
                     if (hasUnfinished) {
                         ArzhivaGlassIconButton(
                             icon = Icons.Rounded.Cancel,
-                            contentDescription = "Cancel All & Clean Up",
+                            contentDescription = stringResource(Res.string.common_cancel_cleanup),
                             tone = ArzhivaTone.DANGER,
                             onClick = { confirmCancelAll = true }
                         )
@@ -243,7 +261,7 @@ fun TransfersScreen(
                                 if (hasUnfinished) {
                                     add(
                                         MenuAction(
-                                            label = "Cancel All & Clean Up",
+                                            label = stringResource(Res.string.common_cancel_cleanup),
                                             icon = Icons.Rounded.Cancel,
                                             destructive = true,
                                             onClick = { confirmCancelAll = true }
@@ -344,16 +362,16 @@ fun TransfersScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ArzhivaStatTile(
-                            label = "Active",
+                            label = stringResource(Res.string.tr_tab_active),
                             value = state.activeTotal.toString(),
                             subtitle = if (aggregateSpeed > 0) Formatters.speed(aggregateSpeed) else "512M queue",
                             tone = ArzhivaTone.COBALT,
                             modifier = Modifier.weight(1f)
                         )
                         ArzhivaStatTile(
-                            label = "Paused",
+                            label = stringResource(Res.string.tr_tab_paused),
                             value = state.pausedTotal.toString(),
-                            subtitle = "Resumable",
+                            subtitle = stringResource(Res.string.tr_tab_resumable),
                             tone = ArzhivaTone.AMBER,
                             modifier = Modifier.weight(1f)
                         )
@@ -373,7 +391,7 @@ fun TransfersScreen(
 
                 if (localSendTransfers.isNotEmpty()) {
                     item(key = "localsend-header") {
-                        ArzhivaSectionHeader(title = "NEARBY WI-FI TRANSFERS (LOCALSEND)")
+                        ArzhivaSectionHeader(title = stringResource(Res.string.tr_nearby_section))
                     }
                     items(localSendTransfers, key = { "ls:${it.sessionId}" }) { item ->
                         LocalSendTransferCard(
@@ -566,7 +584,7 @@ private fun TransferRowCard(
                         )
                         if (telemetry.isMultipart) {
                             ArzhivaBadgeChip(
-                                text = "Part ${telemetry.currentPart}/${telemetry.partCount} · 512M",
+                                text = stringResource(Res.string.tr_part_of, telemetry.currentPart, telemetry.partCount),
                                 tone = ArzhivaTone.AMBER,
                                 forceLtrText = true
                             )

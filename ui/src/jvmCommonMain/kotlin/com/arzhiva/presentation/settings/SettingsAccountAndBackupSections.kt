@@ -61,6 +61,7 @@ import com.arzhiva.resources.settings_state_connected
 import com.arzhiva.resources.settings_state_connecting
 import com.arzhiva.resources.settings_state_syncing
 import com.arzhiva.resources.settings_state_waiting_network
+import com.arzhiva.resources.settings_telegram_section_title
 import com.arzhiva.resources.settings_switch_drives_create_another
 import com.arzhiva.resources.settings_telegram_account
 import com.arzhiva.resources.settings_uploads_new_files_soon
@@ -69,12 +70,21 @@ import com.arzhiva.resources.settings_wi_fi_only
 import com.arzhiva.resources.settings_wi_fi_only_summary
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.set_sync_conflict_policy
+import com.arzhiva.resources.set_sync_conflict_title
+import com.arzhiva.resources.set_sync_devices_subtitle
+import com.arzhiva.resources.set_sync_devices_title
+import com.arzhiva.resources.set_tg_login_subtitle
+import com.arzhiva.resources.set_tg_login_title
+import com.arzhiva.resources.set_tg_not_signed_in
+import com.arzhiva.resources.set_workspace_clouds
 
 @Composable
 internal fun AccountSection(
     state: SettingsUiState,
     viewModel: SettingsViewModel,
     onPickChannel: () -> Unit,
+    onConnectTelegram: () -> Unit = {},
     onLogout: () -> Unit
 ) {
     val palette = LocalArzhivaPalette.current
@@ -85,60 +95,84 @@ internal fun AccountSection(
         ShareDevicePairingDialog(onDismiss = { showPairingDialog = false })
     }
 
+    SettingsSectionTitle(title = stringResource(Res.string.settings_telegram_section_title))
     SettingsGroup {
-        add {
-            SettingsClickRow(
-                title = state.user?.let {
-                    listOf(it.firstName, it.lastName).filter(String::isNotBlank)
-                        .joinToString(" ")
-                } ?: stringResource(Res.string.settings_telegram_account),
-                subtitle = buildString {
-                    state.user?.phoneNumber?.let { append("+$it · ") }
-                    append(
-                        when (state.connection) {
-                            TelegramConnectionState.READY -> stringResource(Res.string.settings_state_connected)
-                            TelegramConnectionState.UPDATING -> stringResource(Res.string.settings_state_syncing)
-                            TelegramConnectionState.CONNECTING -> stringResource(Res.string.settings_state_connecting)
-                            TelegramConnectionState.WAITING_FOR_NETWORK ->
-                                stringResource(Res.string.settings_state_waiting_network)
-                        }
-                    )
-                    if (state.user?.isPremium == true) append(" · Premium")
-                },
-                onClick = { }
-            )
-        }
-        add {
-            SettingsClickRow(
-                title = "Sync with Phone or Desktop",
-                subtitle = "Transfer your API keys, active Vault & encryption key to another device in 1 tap",
-                onClick = { showPairingDialog = true }
-            )
-        }
-        add {
-            SettingsClickRow(
-                title = stringResource(Res.string.settings_rebuild_index_telegram),
-                subtitle = when {
-                    state.syncing && indexedSoFar > 0 -> pluralStringResource(
-                        Res.plurals.rebuild_indexed_files,
-                        indexedSoFar,
-                        indexedSoFar
-                    )
-                    state.syncing -> stringResource(Res.string.settings_reading_channel)
-                    else -> stringResource(Res.string.settings_restores_file_list)
-                },
-                onClick = { if (!state.syncing) viewModel.resync() },
-                trailing = if (state.syncing) {
-                    {
-                        CircularProgressIndicator(
-                            color = palette.accentPrimary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp)
+        if (!state.preferences.onboardingComplete) {
+            add {
+                SettingsClickRow(
+                    title = stringResource(Res.string.settings_telegram_account),
+                    subtitle = stringResource(Res.string.set_tg_not_signed_in),
+                    onClick = onConnectTelegram
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = stringResource(Res.string.set_tg_login_title),
+                    subtitle = stringResource(Res.string.set_tg_login_subtitle),
+                    titleColor = palette.accentPrimary,
+                    onClick = onConnectTelegram
+                )
+            }
+        } else {
+            add {
+                SettingsClickRow(
+                    title = state.user?.let {
+                        listOf(it.firstName, it.lastName).filter(String::isNotBlank)
+                            .joinToString(" ")
+                    } ?: stringResource(Res.string.settings_telegram_account),
+                    subtitle = buildString {
+                        state.user?.phoneNumber?.let { append("+$it · ") }
+                        append(
+                            when (state.connection) {
+                                TelegramConnectionState.READY -> stringResource(Res.string.settings_state_connected)
+                                TelegramConnectionState.UPDATING -> stringResource(Res.string.settings_state_syncing)
+                                TelegramConnectionState.CONNECTING -> stringResource(Res.string.settings_state_connecting)
+                                TelegramConnectionState.WAITING_FOR_NETWORK ->
+                                    stringResource(Res.string.settings_state_waiting_network)
+                            }
                         )
-                    }
-                } else null
-            )
+                        if (state.user?.isPremium == true) append(" · Premium")
+                    },
+                    onClick = { }
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = stringResource(Res.string.settings_rebuild_index_telegram),
+                    subtitle = when {
+                        state.syncing && indexedSoFar > 0 -> pluralStringResource(
+                            Res.plurals.rebuild_indexed_files,
+                            indexedSoFar,
+                            indexedSoFar
+                        )
+                        state.syncing -> stringResource(Res.string.settings_reading_channel)
+                        else -> stringResource(Res.string.settings_restores_file_list)
+                    },
+                    onClick = { if (!state.syncing) viewModel.resync() },
+                    trailing = if (state.syncing) {
+                        {
+                            CircularProgressIndicator(
+                                color = palette.accentPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    } else null
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = stringResource(Res.string.settings_log),
+                    subtitle = stringResource(Res.string.settings_removes_session_stored_api),
+                    titleColor = palette.statusDanger,
+                    onClick = onLogout
+                )
+            }
         }
+    }
+
+    SettingsSectionTitle(title = stringResource(Res.string.set_workspace_clouds))
+    SettingsGroup {
         add {
             SettingsClickRow(
                 title = stringResource(Res.string.common_storage_channels),
@@ -148,10 +182,9 @@ internal fun AccountSection(
         }
         add {
             SettingsClickRow(
-                title = stringResource(Res.string.settings_log),
-                subtitle = stringResource(Res.string.settings_removes_session_stored_api),
-                titleColor = palette.statusDanger,
-                onClick = onLogout
+                title = stringResource(Res.string.set_sync_devices_title),
+                subtitle = stringResource(Res.string.set_sync_devices_subtitle),
+                onClick = { showPairingDialog = true }
             )
         }
     }
@@ -183,7 +216,7 @@ internal fun BackupSection(
 
     if (showConflictPolicyDialog) {
         ChoiceDialog(
-            title = "Sync Conflict Resolution",
+            title = stringResource(Res.string.set_sync_conflict_title),
             options = listOf(
                 SyncConflictPolicy.KEEP_BOTH to "Keep both copies (numbered backup)",
                 SyncConflictPolicy.PREFER_NEWER to "Prefer newer modified timestamp",
@@ -320,7 +353,7 @@ internal fun BackupSection(
         }
         add {
             SettingsClickRow(
-                title = "Sync conflict policy",
+                title = stringResource(Res.string.set_sync_conflict_policy),
                 subtitle = when (prefs.syncConflictPolicy) {
                     SyncConflictPolicy.KEEP_BOTH -> "Keep both copies · 3-way safety guard active"
                     SyncConflictPolicy.PREFER_NEWER -> "Prefer newer timestamp · 3-way safety guard active"

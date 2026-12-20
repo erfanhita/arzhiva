@@ -56,7 +56,7 @@ sealed interface Route {
     data object Search : Route
 
     @Serializable
-    data object Trash : Route
+    data class Trash(val source: String? = null) : Route
 
     @Serializable
     data object Channels : Route

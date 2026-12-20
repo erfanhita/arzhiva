@@ -90,6 +90,31 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.viewmodel.koinViewModel
+import com.arzhiva.resources.Res
+import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_cancel
+import com.arzhiva.resources.common_done
+import com.arzhiva.resources.nav_sync_phone_pc
+import com.arzhiva.resources.pair_api_keys_saved
+import com.arzhiva.resources.pair_clouds_synced
+import com.arzhiva.resources.pair_connect_import
+import com.arzhiva.resources.pair_continue_sign_in
+import com.arzhiva.resources.pair_enc_key_imported
+import com.arzhiva.resources.pair_from_another_subtitle
+import com.arzhiva.resources.pair_from_another_title
+import com.arzhiva.resources.pair_not_synced_yet
+import com.arzhiva.resources.pair_remove_device_cd
+import com.arzhiva.resources.pair_scan_receive
+import com.arzhiva.resources.pair_show_qr_pin
+import com.arzhiva.resources.pair_subtitle_imported
+import com.arzhiva.resources.pair_subtitle_receive_camera
+import com.arzhiva.resources.pair_subtitle_receive_nocam
+import com.arzhiva.resources.pair_subtitle_send
+import com.arzhiva.resources.pair_synced
+import com.arzhiva.resources.pair_synced_clouds_desc
+import com.arzhiva.resources.pair_synced_desc
+import com.arzhiva.resources.pair_synced_with
+import com.arzhiva.resources.pair_vault_synced
 
 enum class SyncDialogRole { SEND, RECEIVE }
 
@@ -180,7 +205,7 @@ fun ShareDevicePairingDialog(
             }
         }
     }
-    // If this device has not configured Telegram API keys yet, automatically open Scan / Receive
+    // If this device has not configured any cloud account yet, automatically open Scan / Receive
     // so new phones/desktops land straight on QR scanner instead of a host error.
     LaunchedEffect(role, userPickedRole, working, session.active, error) {
         if (role == SyncDialogRole.SEND &&
@@ -188,7 +213,8 @@ fun ShareDevicePairingDialog(
             !working &&
             !session.active &&
             importedResult == null &&
-            error?.contains("Sign in with your Telegram API keys", ignoreCase = true) == true
+            (error?.contains("Sign in with your Telegram API keys", ignoreCase = true) == true ||
+                error?.contains("Connect at least one cloud account", ignoreCase = true) == true)
         ) {
             role = SyncDialogRole.RECEIVE
             viewModel.clearError()
@@ -197,30 +223,27 @@ fun ShareDevicePairingDialog(
 
     val confirmed = importedResult
     val subtitleText = when {
-        confirmed != null -> "Account settings imported from ${confirmed.sourceDeviceName}."
-        role == SyncDialogRole.SEND ->
-            "Show this QR to your other device, or scan a waiting device's QR to send."
-        !qrScanner.supportsCameraScan ->
-            "Let your Phone scan this QR code, or connect over Wi-Fi / Sync Code."
-        else ->
-            "Scan the QR code shown on your other device, join Wi-Fi, or paste a sync code."
+        confirmed != null -> stringResource(Res.string.pair_subtitle_imported, confirmed.sourceDeviceName)
+        role == SyncDialogRole.SEND -> stringResource(Res.string.pair_subtitle_send)
+        !qrScanner.supportsCameraScan -> stringResource(Res.string.pair_subtitle_receive_nocam)
+        else -> stringResource(Res.string.pair_subtitle_receive_camera)
     }
 
     ArzhivaGlassDialog(
         onDismissRequest = onDismiss,
-        title = "Sync Phone / Desktop",
+        title = stringResource(Res.string.nav_sync_phone_pc),
         subtitle = subtitleText,
         maxWidth = 500.dp,
         actions = {
             if (confirmed != null) {
                 if (onOpenSignIn != null && confirmed.requiresTelegramSignIn) {
                     ArzhivaSecondaryButton(
-                        text = "Done",
+                        text = stringResource(Res.string.common_done),
                         onClick = onDismiss
                     )
                     Spacer(Modifier.width(10.dp))
                     ArzhivaPrimaryButton(
-                        text = "Continue Sign-in",
+                        text = stringResource(Res.string.pair_continue_sign_in),
                         onClick = {
                             onDismiss()
                             onOpenSignIn()
@@ -228,23 +251,23 @@ fun ShareDevicePairingDialog(
                     )
                 } else {
                     ArzhivaPrimaryButton(
-                        text = "Done",
+                        text = stringResource(Res.string.common_done),
                         onClick = onDismiss
                     )
                 }
             } else if (role == SyncDialogRole.SEND) {
                 ArzhivaPrimaryButton(
-                    text = "Done",
+                    text = stringResource(Res.string.common_done),
                     onClick = onDismiss
                 )
             } else {
                 ArzhivaSecondaryButton(
-                    text = "Cancel",
+                    text = stringResource(Res.string.common_cancel),
                     onClick = onDismiss
                 )
                 Spacer(Modifier.width(10.dp))
                 ArzhivaPrimaryButton(
-                    text = "Connect & Import",
+                    text = stringResource(Res.string.pair_connect_import),
                     enabled = receiveState.canSubmit,
                     loading = working,
                     onClick = receiveState.submit
@@ -271,7 +294,7 @@ fun ShareDevicePairingDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ArzhivaFilterChip(
-                        label = "Show QR & PIN",
+                        label = stringResource(Res.string.pair_show_qr_pin),
                         icon = Icons.Filled.Lock,
                         selected = role == SyncDialogRole.SEND,
                         onClick = {
@@ -284,7 +307,7 @@ fun ShareDevicePairingDialog(
                         modifier = Modifier.weight(1f)
                     )
                     ArzhivaFilterChip(
-                        label = "Scan / Receive",
+                        label = stringResource(Res.string.pair_scan_receive),
                         icon = Icons.Filled.QrCodeScanner,
                         selected = role == SyncDialogRole.RECEIVE,
                         onClick = {
@@ -401,7 +424,7 @@ private fun SyncedDevicesStatusCard(
                 modifier = Modifier.size(16.dp)
             )
             Text(
-                text = "Not synced with another device yet",
+                text = stringResource(Res.string.pair_not_synced_yet),
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.inkSecondary
             )
@@ -447,7 +470,7 @@ private fun SyncedDevicesStatusCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                ArzhivaBadgeChip(text = "Synced", tone = ArzhivaTone.TEAL)
+                ArzhivaBadgeChip(text = stringResource(Res.string.pair_synced), tone = ArzhivaTone.TEAL)
             }
             syncedDevices.forEach { device ->
                 val directionLabel = when (device.direction.uppercase()) {
@@ -495,7 +518,7 @@ private fun SyncedDevicesStatusCard(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Remove synced device",
+                            contentDescription = stringResource(Res.string.pair_remove_device_cd),
                             tint = palette.inkTertiary,
                             modifier = Modifier.size(15.dp)
                         )
@@ -541,7 +564,7 @@ private fun ImportedPairingSummary(result: DevicePairingImportResult) {
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "Synced with ${result.sourceDeviceName}",
+                    text = stringResource(Res.string.pair_synced_with, result.sourceDeviceName),
                     style = MaterialTheme.typography.titleSmall,
                     color = palette.inkPrimary
                 )
@@ -550,16 +573,34 @@ private fun ImportedPairingSummary(result: DevicePairingImportResult) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                ArzhivaBadgeChip(text = "API Keys Saved", tone = ArzhivaTone.TEAL)
+                if (result.importedTelegramCredentials) {
+                    ArzhivaBadgeChip(text = stringResource(Res.string.pair_api_keys_saved), tone = ArzhivaTone.TEAL)
+                }
+                if (result.importedCloudCount > 0) {
+                    ArzhivaBadgeChip(
+                        text = stringResource(Res.string.pair_clouds_synced, result.importedCloudCount),
+                        tone = ArzhivaTone.COBALT
+                    )
+                }
                 if (result.importedEncryptionKey) {
-                    ArzhivaBadgeChip(text = "Encryption Key Imported", tone = ArzhivaTone.TEAL)
+                    ArzhivaBadgeChip(text = stringResource(Res.string.pair_enc_key_imported), tone = ArzhivaTone.TEAL)
                 }
                 if (result.syncedVaultChatId != null) {
-                    ArzhivaBadgeChip(text = "Vault Synced", tone = ArzhivaTone.AMBER)
+                    ArzhivaBadgeChip(text = stringResource(Res.string.pair_vault_synced), tone = ArzhivaTone.AMBER)
                 }
             }
+            if (result.importedCloudNames.isNotEmpty()) {
+                Text(
+                    text = result.importedCloudNames.joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.inkPrimary
+                )
+            }
             Text(
-                text = "Your settings and vault encryption key are now synced on this device. Finish Telegram login whenever you're ready to browse Telegram storage.",
+                text = stringResource(
+                    if (result.requiresTelegramSignIn) Res.string.pair_synced_desc
+                    else Res.string.pair_synced_clouds_desc
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.inkSecondary
             )
@@ -613,17 +654,17 @@ fun ReceiveDevicePairingDialog(
 
     ArzhivaGlassDialog(
         onDismissRequest = onDismiss,
-        title = "Sync from Another Device",
-        subtitle = "Scan QR, join nearby Wi-Fi, or paste an ARZ1 pairing token.",
+        title = stringResource(Res.string.pair_from_another_title),
+        subtitle = stringResource(Res.string.pair_from_another_subtitle),
         maxWidth = 500.dp,
         actions = {
             ArzhivaSecondaryButton(
-                text = "Cancel",
+                text = stringResource(Res.string.common_cancel),
                 onClick = onDismiss
             )
             Spacer(Modifier.width(10.dp))
             ArzhivaPrimaryButton(
-                text = "Connect & Import",
+                text = stringResource(Res.string.pair_connect_import),
                 enabled = state.canSubmit,
                 loading = working,
                 onClick = state.submit

@@ -2,10 +2,13 @@ package com.arzhiva.data.repository
 
 import com.arzhiva.data.local.entity.FileEntity
 import com.arzhiva.data.local.entity.FolderEntity
+import com.arzhiva.data.local.entity.TransferEntity
 import com.arzhiva.data.remote.telegram.RemoteFolderEntry
 import com.arzhiva.data.remote.telegram.RemoteFolderState
 import com.arzhiva.domain.model.BackupState
 import com.arzhiva.domain.model.FileCategory
+import com.arzhiva.domain.model.TransferState
+import com.arzhiva.domain.model.TransferType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -203,6 +206,47 @@ class RemoteChangesSyncTest {
         dao.setAvailableOffline("x", true)
         assertEquals(7_000L, dao.byId("x")!!.changedAt)
     }
+
+    @Test
+    fun `full resync purges deleted remote files without local copies and stale failed transfers`() =
+        runBlocking {
+            telegram.documents = listOf(document(20, harness.caption(manifest("f1", "a.jpg"))))
+            val sync = harness.newSync()
+            sync.fullResync()
+
+            database.fileDao().upsert(
+                localFile("orphan", messageId = null).copy(
+                    chatId = TEST_CHAT,
+                    localPath = null,
+                    backupState = BackupState.FAILED
+                )
+            )
+            database.transferDao().upsert(
+                TransferEntity(
+                    id = "tx-dl-gone",
+                    type = TransferType.DOWNLOAD,
+                    fileId = "f1",
+                    displayName = "a.jpg",
+                    localPath = null,
+                    chatId = TEST_CHAT,
+                    messageId = 20L,
+                    remoteFileId = "remote-20",
+                    sizeBytes = 10L,
+                    state = TransferState.FAILED,
+                    errorMessage = "Message not found",
+                    createdAt = 1_000L,
+                    updatedAt = 1_000L
+                )
+            )
+
+            // User deleted messages from Telegram channel
+            telegram.documents = emptyList()
+            val stats = sync.fullResync()
+            assertTrue(stats is com.arzhiva.core.common.AppResult.Success)
+            assertNull(database.fileDao().byId("f1"))
+            assertNull(database.fileDao().byId("orphan"))
+            assertNull(database.transferDao().byId("tx-dl-gone"))
+        }
 
     private fun folder(
         id: String,

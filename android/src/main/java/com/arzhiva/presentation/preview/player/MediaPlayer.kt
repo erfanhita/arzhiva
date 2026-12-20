@@ -110,12 +110,14 @@ fun MediaPlayer(
     dataSourceFactory: TelegramDataSourceFactory,
     isActivePage: Boolean,
     controlsVisible: Boolean = true,
+    holdControlsVisible: Boolean = false,
     allowBackgroundPlayback: Boolean = false,
     preferredAudioLanguage: String = "",
     preferredSubtitleLanguage: String = "",
     onPreferredAudioLanguage: (String) -> Unit = {},
     onPreferredSubtitleLanguage: (String) -> Unit = {},
     onControlsVisibilityChanged: (Boolean) -> Unit = {},
+    onRetry: () -> Unit = {},
     session: PlayerSession = remember { PlayerSession() },
     modifier: Modifier = Modifier
 ) {
@@ -203,6 +205,7 @@ fun MediaPlayer(
     }
 
     var interactionTick by remember { mutableIntStateOf(0) }
+    var playerMenuOpen by remember { mutableStateOf(false) }
     var locked by remember(content) { mutableStateOf(false) }
     var lockHintVisible by remember(content) { mutableStateOf(false) }
     val visibleControls by rememberUpdatedState(controlsVisible)
@@ -263,8 +266,10 @@ fun MediaPlayer(
         onDispose { player.removeListener(listener) }
     }
 
-    LaunchedEffect(controlsVisible, playing, interactionTick, activePage, audioOnly) {
-        if (!controlsVisible || !playing || !activePage || audioOnly) return@LaunchedEffect
+    LaunchedEffect(controlsVisible, playing, interactionTick, activePage, audioOnly, holdControlsVisible, playerMenuOpen) {
+        if (!controlsVisible || !playing || !activePage || audioOnly || holdControlsVisible || playerMenuOpen) {
+            return@LaunchedEffect
+        }
         delay(CONTROLLER_TIMEOUT_MS.milliseconds)
         notifyControls(false)
     }
@@ -433,6 +438,7 @@ fun MediaPlayer(
                         text = stringResource(Res.string.common_retry),
                         onClick = {
                             playbackFailed = false
+                            onRetry()
                             player.prepare()
                             player.play()
                         },
@@ -479,6 +485,10 @@ fun MediaPlayer(
                 },
                 onPreferredAudioLanguage = onPreferredAudioLanguage,
                 onPreferredSubtitleLanguage = onPreferredSubtitleLanguage,
+                onMenuOpenChanged = { open ->
+                    playerMenuOpen = open
+                    if (!open) interactionTick++
+                },
                 playFocusRequester = playFocus
             )
         }

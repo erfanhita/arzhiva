@@ -5,8 +5,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.util.Log
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -15,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +30,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.arzhiva.BuildConfig
 import com.arzhiva.R
+import com.arzhiva.core.common.AppError
+import com.arzhiva.core.common.AppResult
 import com.arzhiva.core.files.DocumentTreePaths
 import com.arzhiva.core.files.StandardBackupFolder
 import com.arzhiva.core.permissions.manifestPermission
@@ -36,6 +41,11 @@ import com.arzhiva.core.permissions.openBatteryOptimization
 import com.arzhiva.domain.model.AppTheme
 import com.arzhiva.domain.model.UserPreferences
 import com.arzhiva.domain.repository.SettingsRepository
+import com.arzhiva.domain.storage.GoogleDriveCredentialsConfig
+import com.arzhiva.domain.storage.GoogleDriveOAuthClientConfig
+import com.arzhiva.providers.googledrive.GoogleDriveLoopbackAuthServer
+import com.arzhiva.providers.googledrive.GoogleDriveOAuthCallbackBus
+import com.arzhiva.providers.googledrive.GoogleDriveOAuthFlow
 import com.arzhiva.presentation.applock.requireDeviceOwner
 import com.arzhiva.presentation.common.openLink
 import com.arzhiva.presentation.common.shareLocalFiles
@@ -47,12 +57,19 @@ import com.arzhiva.presentation.theme.ArzhivaTheme
 import java.io.File
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.compose.koinInject
 import com.arzhiva.presentation.platform.system.DeleteConsentLauncher
 import com.arzhiva.presentation.platform.system.DeviceOwnerGate
 import com.arzhiva.presentation.platform.picker.FilePicker
 import com.arzhiva.presentation.platform.system.FileSharer
+import com.arzhiva.presentation.platform.system.GoogleDriveAuthLauncher
+import com.arzhiva.presentation.platform.system.LocalGoogleDriveAuthLauncher
+import com.arzhiva.presentation.platform.system.LocalGoogleDriveOAuthClientConfig
+import com.arzhiva.presentation.platform.system.LocalStoreSupportActions
+import com.arzhiva.store.FlavorStoreSupportActions
 import com.arzhiva.presentation.platform.picker.FolderPicker
 import com.arzhiva.presentation.platform.picker.ImagePicker
 import com.arzhiva.presentation.platform.system.LocalAppIcon
@@ -86,6 +103,9 @@ import com.arzhiva.presentation.platform.system.UrlOpener
 fun ProvidePlatformActions(content: @Composable () -> Unit) {
     val capabilities = koinInject<PlatformCapabilities>()
     val settingsRepository = koinInject<SettingsRepository>()
+    val googleDriveClientConfig = koinInject<GoogleDriveOAuthClientConfig>()
+    val googleDriveOAuthFlow = koinInject<GoogleDriveOAuthFlow>()
+    val googleDriveCallbackBus = koinInject<GoogleDriveOAuthCallbackBus>()
     val context = LocalContext.current
     val activity = LocalActivity.current
 
@@ -249,12 +269,30 @@ fun ProvidePlatformActions(content: @Composable () -> Unit) {
         }
     }
 
+    val youtubeSignInCallback = remember { CallbackHolder<Boolean>() }
+    val youtubeSignInLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        youtubeSignInCallback.fire(result.resultCode == Activity.RESULT_OK)
+    }
+
     val systemScreens = remember(context) {
         object : SystemScreens {
             override fun openAppSettings() = openAppSettings(context)
             override fun openAllFilesAccess() = openAllFilesAccess(context)
             override fun openBatteryOptimization() = openBatteryOptimization(context)
             override fun openSystemFilesApp(): Boolean = launchSystemFilesApp(context)
+            override fun openYouTubeSignIn(isPersian: Boolean, onFinished: (Boolean) -> Unit): Boolean {
+                return runCatching {
+                    youtubeSignInCallback.arm(onFinished)
+                    youtubeSignInLauncher.launch(
+                        Intent(context, com.arzhiva.presentation.downloader.YouTubeSignInActivity::class.java).apply {
+                            putExtra(com.arzhiva.presentation.downloader.YouTubeSignInActivity.EXTRA_IS_PERSIAN, isPersian)
+                        }
+                    )
+                    true
+                }.getOrDefault(false)
+            }
         }
     }
 
@@ -285,7 +323,169 @@ fun ProvidePlatformActions(content: @Composable () -> Unit) {
         Environment.getExternalStorageDirectory().absolutePath
     }
 
+    val googleDriveAuthLauncher = remember(context, googleDriveOAuthFlow, googleDriveCallbackBus) {
+        GoogleDriveAuthLauncher { request ->
+            val clientId = request.clientId.trim()
+            if (clientId.isBlank()) {
+                return@GoogleDriveAuthLauncher AppResult.Failure(
+                    AppError.AuthenticationFailed("Google OAuth Client ID is required.")
+                )
+            }
+            val scope = if (request.useFullDriveScope) {
+                GoogleDriveCredentialsConfig.FULL_DRIVE_SCOPE
+            } else {
+                GoogleDriveCredentialsConfig.DRIVE_FILE_SCOPE
+            }
+            val verifier = googleDriveOAuthFlow.generateCodeVerifier()
+            val challenge = googleDriveOAuthFlow.computeCodeChallenge(verifier)
+            val state = googleDriveOAuthFlow.generateState()
+
+            // Desktop/Web client IDs with clientSecret use loopback; Android OAuth client IDs use reverse-DNS redirect.
+            val useLoopback = request.clientSecret.isNotBlank()
+            val redirectUri: String
+            val loopback = if (useLoopback) GoogleDriveLoopbackAuthServer() else null
+            redirectUri = if (loopback != null) {
+                try {
+                    loopback.start(state)
+                } catch (e: Exception) {
+                    loopback.close()
+                    return@GoogleDriveAuthLauncher AppResult.Failure(
+                        AppError.TransferFailed(e.message ?: "Could not start local OAuth listener.")
+                    )
+                }
+            } else {
+                "${context.packageName}:/oauth2redirect"
+            }
+
+            val authUrl = googleDriveOAuthFlow.buildAuthorizationUrl(
+                clientId = clientId,
+                redirectUri = redirectUri,
+                scope = scope,
+                codeChallenge = challenge,
+                state = state
+            )
+            val opened = runCatching {
+                val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(viewIntent)
+                true
+            }.getOrDefault(false)
+            if (!opened) {
+                loopback?.close()
+                return@GoogleDriveAuthLauncher AppResult.Failure(
+                    AppError.UnsupportedOperation("Could not open browser for Google sign-in.")
+                )
+            }
+
+            val codeRes: AppResult<String> = if (loopback != null) {
+                loopback.awaitAuthorizationCode()
+            } else {
+                Log.i("ArzhivaGDrive", "awaiting OAuth redirect redirectUri=$redirectUri")
+                val redirected = withTimeoutOrNull(GoogleDriveLoopbackAuthServer.DEFAULT_TIMEOUT_MS) {
+                    googleDriveCallbackBus.consumePendingRedirectUri()
+                        ?.takeIf { GoogleDriveOAuthCallbackBus.isGoogleOAuthRedirect(it) }
+                        ?: googleDriveCallbackBus.redirects.first { uri ->
+                            GoogleDriveOAuthCallbackBus.isGoogleOAuthRedirect(uri)
+                        }
+                }
+                googleDriveCallbackBus.clearPending()
+                if (redirected == null) {
+                    Log.w("ArzhivaGDrive", "OAuth redirect timed out")
+                    AppResult.Failure(AppError.Timeout("Google Drive sign-in"))
+                } else {
+                    val params = GoogleDriveOAuthCallbackBus.parseQueryParams(redirected)
+                    val err = params["error"]
+                    val code = params["code"]
+                    val returnedState = params["state"]
+                    Log.i(
+                        "ArzhivaGDrive",
+                        "OAuth redirect parsed hasErr=${!err.isNullOrBlank()} hasCode=${!code.isNullOrBlank()} stateMatch=${returnedState == state}"
+                    )
+                    when {
+                        !err.isNullOrBlank() -> AppResult.Failure(
+                            AppError.AuthenticationFailed("Google sign-in denied: $err")
+                        )
+                        code.isNullOrBlank() -> AppResult.Failure(
+                            AppError.AuthenticationFailed("Missing authorization code")
+                        )
+                        returnedState != state -> AppResult.Failure(
+                            AppError.AuthenticationFailed("OAuth state mismatch")
+                        )
+                        else -> AppResult.Success(code)
+                    }
+                }
+            }
+
+            val code = when (codeRes) {
+                is AppResult.Success -> codeRes.value
+                is AppResult.Failure -> {
+                    Log.w("ArzhivaGDrive", "OAuth code failure: ${codeRes.error}")
+                    return@GoogleDriveAuthLauncher codeRes
+                }
+            }
+            Log.i("ArzhivaGDrive", "Exchanging authorization code for tokens")
+            val tokenRes = googleDriveOAuthFlow.exchangeCodeForTokens(
+                clientId = clientId,
+                clientSecret = request.clientSecret.trim(),
+                code = code,
+                codeVerifier = verifier,
+                redirectUri = redirectUri
+            )
+            val tokens = when (tokenRes) {
+                is AppResult.Success -> {
+                    Log.i("ArzhivaGDrive", "Token exchange succeeded hasRefresh=${tokenRes.value.refreshToken.isNotBlank()}")
+                    tokenRes.value
+                }
+                is AppResult.Failure -> {
+                    Log.w("ArzhivaGDrive", "Token exchange failed: ${tokenRes.error}")
+                    return@GoogleDriveAuthLauncher tokenRes
+                }
+            }
+            val aboutRes = googleDriveOAuthFlow.fetchDriveAbout(tokens.accessToken)
+            if (aboutRes is AppResult.Failure) {
+                Log.w("ArzhivaGDrive", "fetchDriveAbout failed: ${aboutRes.error}")
+            } else {
+                Log.i("ArzhivaGDrive", "fetchDriveAbout succeeded")
+            }
+            val email = (aboutRes as? AppResult.Success)?.value?.user?.emailAddress.orEmpty()
+            AppResult.Success(
+                GoogleDriveCredentialsConfig(
+                    clientId = clientId,
+                    clientSecret = request.clientSecret.trim(),
+                    accessToken = tokens.accessToken,
+                    refreshToken = tokens.refreshToken,
+                    expiresAtEpochSec = tokens.expiresAtEpochSec,
+                    scope = tokens.scope.ifBlank { scope },
+                    accountEmail = email,
+                    rootFolderName = request.rootFolderName.ifBlank {
+                        GoogleDriveCredentialsConfig.DEFAULT_ROOT_FOLDER_NAME
+                    },
+                    useFullDriveScope = request.useFullDriveScope
+                )
+            )
+        }
+    }
+
+    val storeSupportActions = remember(context.applicationContext) {
+        FlavorStoreSupportActions(context.applicationContext)
+    }
+    DisposableEffect(storeSupportActions, activity) {
+        storeSupportActions.attachActivity(activity)
+        onDispose {
+            storeSupportActions.attachActivity(null)
+        }
+    }
+    DisposableEffect(storeSupportActions) {
+        onDispose {
+            storeSupportActions.release()
+        }
+    }
+
     CompositionLocalProvider(
+        LocalStoreSupportActions provides storeSupportActions,
+        LocalGoogleDriveAuthLauncher provides googleDriveAuthLauncher,
+        LocalGoogleDriveOAuthClientConfig provides googleDriveClientConfig,
         LocalAppIcon provides appIcon,
         LocalStandardFolders provides standardFolders,
         LocalUrlOpener provides urlOpener,

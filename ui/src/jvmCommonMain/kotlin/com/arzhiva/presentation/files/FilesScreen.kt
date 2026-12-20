@@ -57,6 +57,8 @@ import com.arzhiva.presentation.designsystem.icons.filled.Storage
 import com.arzhiva.presentation.designsystem.icons.filled.Tune
 import com.arzhiva.presentation.designsystem.icons.filled.Upload
 import com.arzhiva.presentation.designsystem.icons.filled.VisibilityOff
+import com.arzhiva.presentation.designsystem.icons.outlined.CloudUpload
+import com.arzhiva.presentation.designsystem.icons.outlined.DeleteOutline
 import com.arzhiva.presentation.designsystem.icons.outlined.FolderOff
 import com.arzhiva.presentation.designsystem.icons.outlined.Info
 import com.arzhiva.presentation.designsystem.icons.rounded.Close
@@ -90,10 +92,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
+import com.arzhiva.domain.downloader.MediaDownloadStatus
 import com.arzhiva.domain.model.ViewMode
+import com.arzhiva.domain.repository.StorageSourceRepository
 import com.arzhiva.domain.storage.DeviceFileCategory
 import com.arzhiva.domain.storage.StorageProviderType
 import com.arzhiva.presentation.channels.AddSourceDialog
+import com.arzhiva.presentation.downloader.DownloaderViewModel
+import com.arzhiva.presentation.downloader.MediaFormatPickerSheet
 import com.arzhiva.presentation.common.AppBackHandler
 import com.arzhiva.presentation.common.CollectSnackbarMessages
 import com.arzhiva.presentation.common.Formatters
@@ -118,6 +124,9 @@ import com.arzhiva.presentation.components.collection.ArzhivaFileInspectorPanel
 import com.arzhiva.presentation.components.collection.responsiveGridColumns
 import com.arzhiva.presentation.components.skeleton.CollectionSkeleton
 import com.arzhiva.presentation.designsystem.LocalArzhivaPalette
+import com.arzhiva.presentation.designsystem.ArzhivaActionDivider
+import com.arzhiva.presentation.designsystem.ArzhivaActionPill
+import com.arzhiva.presentation.designsystem.ArzhivaActionSegment
 import com.arzhiva.presentation.designsystem.ArzhivaEmptyState
 import com.arzhiva.presentation.designsystem.ArzhivaGlassDialog
 import com.arzhiva.presentation.designsystem.ArzhivaGlassIconButton
@@ -143,15 +152,20 @@ import com.arzhiva.presentation.preview.PreviewSequence
 import com.arzhiva.resources.Res
 import com.arzhiva.resources.common_actions
 import com.arzhiva.resources.common_add
+import com.arzhiva.resources.common_add_cloud
 import com.arzhiva.resources.common_add_favorites
 import com.arzhiva.resources.common_back
 import com.arzhiva.resources.common_cancel
 import com.arzhiva.resources.common_clear_selection
 import com.arzhiva.resources.common_confirm_trash_count_title
 import com.arzhiva.resources.common_create
+import com.arzhiva.resources.common_delete
+import com.arzhiva.resources.common_delete_count_title
+import com.arzhiva.resources.common_delete_count_title_plural
 import com.arzhiva.resources.common_deselect_all
 import com.arzhiva.resources.common_download
 import com.arzhiva.resources.common_free_space
+import com.arzhiva.resources.common_free_space_short
 import com.arzhiva.resources.common_make_available_offline
 import com.arzhiva.resources.common_move_trash
 import com.arzhiva.resources.common_organize
@@ -162,8 +176,17 @@ import com.arzhiva.resources.common_restore_trash_emptied
 import com.arzhiva.resources.common_select_all
 import com.arzhiva.resources.common_selection_count
 import com.arzhiva.resources.common_share
+import com.arzhiva.resources.common_show_free_space
+import com.arzhiva.resources.common_sign_in
+import com.arzhiva.resources.common_sign_in_telegram
 import com.arzhiva.resources.common_storage_actions
+import com.arzhiva.resources.common_switch_view
 import com.arzhiva.resources.common_upload
+import com.arzhiva.resources.files_connect_tg_desc
+import com.arzhiva.resources.files_free_device_subtitle_alt
+import com.arzhiva.resources.home_connect_tg_title
+import com.arzhiva.resources.home_free_confirm_title
+import com.arzhiva.resources.nav_trash
 import com.arzhiva.resources.files_add_files
 import com.arzhiva.resources.files_add_folder
 import com.arzhiva.resources.files_archive
@@ -199,6 +222,13 @@ import com.arzhiva.resources.files_share_destination_title
 import com.arzhiva.resources.files_show_in_file_manager
 import com.arzhiva.resources.files_sort
 import com.arzhiva.resources.info_details
+import com.arzhiva.presentation.common.extractedAccountEmail
+import com.arzhiva.presentation.common.localizedDisplayName
+import com.arzhiva.presentation.common.localizedShortName
+import com.arzhiva.resources.files_item_count_one
+import com.arzhiva.resources.files_item_count_other
+import com.arzhiva.resources.files_selected_count
+import com.arzhiva.resources.files_tg_not_connected_sub
 import com.arzhiva.resources.nav_my_data
 import com.arzhiva.resources.note_edit_action
 import com.arzhiva.resources.note_new
@@ -235,7 +265,10 @@ fun FilesScreen(
     onOpenGallery: () -> Unit = {},
     onOpenLocalFile: (String) -> Unit = {},
     onOpenNearby: () -> Unit = {},
+    onOpenTrash: () -> Unit = {},
+    onOpenDeviceTrash: () -> Unit = onOpenTrash,
     onConnectTelegram: () -> Unit = {},
+    downloaderViewModel: DownloaderViewModel? = null,
     viewModel: FilesViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -252,7 +285,55 @@ fun FilesScreen(
     val multiSourceState by viewModel.multiSourceState.collectAsStateWithLifecycle()
     val browsingExternalSource = multiSourceState.activeSource != null &&
         multiSourceState.activeSource?.type != StorageProviderType.TELEGRAM
+    val isDownloadsDrive = multiSourceState.activeSource?.id == StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID
+    val downloaderState = downloaderViewModel?.uiState?.collectAsStateWithLifecycle()?.value
     val snackbarHostState = remember { SnackbarHostState() }
+
+    if (downloaderViewModel != null) {
+        CollectSnackbarMessages(downloaderViewModel.messages, snackbarHostState)
+        val completedIds = remember(downloaderState?.tasks) {
+            downloaderState?.tasks
+                ?.filter { it.status == MediaDownloadStatus.COMPLETED }
+                ?.map { it.id }
+                ?.toSet()
+                .orEmpty()
+        }
+        var lastCompletedIds by remember { mutableStateOf(completedIds) }
+        LaunchedEffect(completedIds, isDownloadsDrive) {
+            val hasNewCompletion = completedIds.any { it !in lastCompletedIds }
+            lastCompletedIds = completedIds
+            if (isDownloadsDrive && hasNewCompletion) {
+                viewModel.refreshSource(silent = true)
+            }
+        }
+        downloaderState?.extractedInfo?.let { info ->
+            MediaFormatPickerSheet(
+                info = info,
+                state = downloaderState,
+                onDismiss = downloaderViewModel::dismissPicker,
+                onModeChange = downloaderViewModel::setAdvancedMode,
+                onSelectPreset = downloaderViewModel::selectPreset,
+                onSelectFormat = downloaderViewModel::selectFormat,
+                onToggleAutoUpload = downloaderViewModel::setAutoUploadToCloud,
+                onSelectRemoteSource = downloaderViewModel::selectRemoteSource,
+                onRemoteFolderChanged = downloaderViewModel::setRemoteFolderPath,
+                onConfirmDownload = downloaderViewModel::enqueueSelectedDownload
+            )
+        }
+        downloaderState?.pendingDuplicate?.let { duplicate ->
+            DuplicateDownloadDialog(
+                conflict = duplicate,
+                onOpenExisting = duplicate.existingLocalPath?.let { existingPath ->
+                    {
+                        downloaderViewModel.dismissDuplicate()
+                        onOpenLocalFile(existingPath)
+                    }
+                },
+                onResolve = downloaderViewModel::resolveDuplicate,
+                onDismiss = downloaderViewModel::dismissDuplicate
+            )
+        }
+    }
     val palette = LocalArzhivaPalette.current
     val capabilities = LocalPlatformCapabilities.current
 
@@ -269,14 +350,30 @@ fun FilesScreen(
 
     val uploadPicker = LocalMultiFilePicker.current
     val onPickUploads: () -> Unit = {
-        uploadPicker.pick { references ->
-            if (references.isNotEmpty()) viewModel.requestVaultUploadReview(references)
+        if (browsingExternalSource && multiSourceState.activeSource?.type != StorageProviderType.LOCAL) {
+            uploadPicker.pick { references ->
+                if (references.isNotEmpty()) viewModel.uploadPickedToActiveSource(references)
+            }
+        } else if (!state.isTelegramConfigured) {
+            onConnectTelegram()
+        } else {
+            uploadPicker.pick { references ->
+                if (references.isNotEmpty()) viewModel.requestVaultUploadReview(references)
+            }
         }
     }
     val folderUploadPicker = LocalFolderPicker.current
     val onPickUploadFolder: () -> Unit = {
-        folderUploadPicker.pick { result ->
-            if (result is PickResult.Picked) viewModel.requestVaultUploadReview(listOf(result.path))
+        if (browsingExternalSource && multiSourceState.activeSource?.type != StorageProviderType.LOCAL) {
+            folderUploadPicker.pick { result ->
+                if (result is PickResult.Picked) viewModel.uploadPickedToActiveSource(listOf(result.path))
+            }
+        } else if (!state.isTelegramConfigured) {
+            onConnectTelegram()
+        } else {
+            folderUploadPicker.pick { result ->
+                if (result is PickResult.Picked) viewModel.requestVaultUploadReview(listOf(result.path))
+            }
         }
     }
 
@@ -385,7 +482,10 @@ fun FilesScreen(
                     MenuAction(
                         label = stringResource(Res.string.common_upload),
                         icon = Icons.Filled.Upload
-                    ) { viewModel.uploadSelected() }
+                    ) {
+                        if (!state.isTelegramConfigured) onConnectTelegram()
+                        else viewModel.uploadSelected()
+                    }
                 )
             }
             if (filesOnly && state.capabilities.canFreeUpSpace) {
@@ -607,33 +707,56 @@ fun FilesScreen(
                         ArzhivaTopBar(
                             title = when {
                                 browsingExternalSource && multiSourceState.deviceCategory != DeviceFileCategory.FOLDERS ->
-                                    multiSourceState.activeSource?.displayName ?: stringResource(Res.string.nav_my_data)
-                                browsingExternalSource -> multiSourceState.currentLabel.ifBlank {
-                                    multiSourceState.activeSource?.displayName ?: stringResource(Res.string.nav_my_data)
-                                }
+                                    multiSourceState.activeSource?.localizedShortName() ?: stringResource(Res.string.nav_my_data)
+                                browsingExternalSource && multiSourceState.currentPath.isNotBlank() ->
+                                    multiSourceState.currentLabel.ifBlank {
+                                        multiSourceState.activeSource?.localizedShortName() ?: stringResource(Res.string.nav_my_data)
+                                    }
+                                browsingExternalSource ->
+                                    multiSourceState.activeSource?.localizedShortName() ?: stringResource(Res.string.nav_my_data)
                                 state.folderId != null -> state.folderName.resolve()
                                 else -> stringResource(Res.string.nav_my_data)
                             },
                             subtitle = if (browsingExternalSource) {
-                                val sourceName = multiSourceState.activeSource?.displayName ?: "Files"
+                                val source = multiSourceState.activeSource
+                                val email = source?.extractedAccountEmail()
+                                val sourceMeta = if (!email.isNullOrBlank()) {
+                                    "\u2066$email\u2069"
+                                } else {
+                                    source?.localizedShortName() ?: stringResource(Res.string.nav_my_data)
+                                }
                                 when {
                                     multiSourceState.selectionMode ->
-                                        "${multiSourceState.selectionCount} selected"
-                                    multiSourceState.loading -> sourceName
+                                        stringResource(Res.string.files_selected_count, multiSourceState.selectionCount)
+                                    multiSourceState.loading -> sourceMeta
                                     else -> {
                                         val count = multiSourceState.entries.size
-                                        "$sourceName · $count ${if (count == 1) "item" else "items"}"
+                                        val countText = if (count == 1) {
+                                            stringResource(Res.string.files_item_count_one, count)
+                                        } else {
+                                            stringResource(Res.string.files_item_count_other, count)
+                                        }
+                                        "$sourceMeta · $countText"
                                     }
                                 }
+                            } else if (!state.isTelegramConfigured) {
+                                stringResource(Res.string.files_tg_not_connected_sub)
                             } else {
+                                val count = state.folders.size + files.itemCount
                                 buildString {
                                     append(state.activeFilter.label)
                                     if (state.selectionMode && !plainClick) {
                                         append(" · ")
                                         append(stringResource(Res.string.common_selection_count, state.selectionCount))
-                                    } else {
-                                        val count = state.folders.size + files.itemCount
-                                        if (count > 0) append(" · $count ${if (count == 1) "item" else "items"}")
+                                    } else if (count > 0) {
+                                        append(" · ")
+                                        append(
+                                            if (count == 1) {
+                                                stringResource(Res.string.files_item_count_one, count)
+                                            } else {
+                                                stringResource(Res.string.files_item_count_other, count)
+                                            }
+                                        )
                                     }
                                 }
                             },
@@ -651,7 +774,7 @@ fun FilesScreen(
                                     if (reclaimableBytes > 0L && hideFreeSpaceBanner) {
                                         ArzhivaGlassIconButton(
                                             icon = Icons.Filled.CleaningServices,
-                                            contentDescription = "Show Free Space",
+                                            contentDescription = stringResource(Res.string.common_show_free_space),
                                             tone = ArzhivaTone.TEAL,
                                             onClick = { viewModel.setHideFreeSpaceBanner(false) }
                                         )
@@ -663,68 +786,102 @@ fun FilesScreen(
                                     )
                                     if (isDesktopWide) {
                                         ArzhivaPrimaryButton(
-                                            text = "Add Cloud",
+                                            text = stringResource(Res.string.common_add_cloud),
                                             icon = Icons.Filled.Add,
                                             onClick = { showAddCloudDialog = true },
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                                         )
                                     }
-                                } else {
-                                    if (!capabilities.supportsPullToRefresh) {
-                                        Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                                            if (refreshing) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(18.dp),
-                                                    strokeWidth = 2.dp,
-                                                    color = palette.accentPrimary
-                                                )
-                                            } else {
-                                                ArzhivaGlassIconButton(
-                                                    icon = Icons.Rounded.Refresh,
-                                                    contentDescription = stringResource(Res.string.common_refresh),
-                                                    onClick = viewModel::refresh
-                                                )
-                                            }
-                                        }
-                                    }
-                                    ArzhivaGlassIconButton(
-                                        icon = if (state.viewMode == ViewMode.GRID) {
-                                            Icons.AutoMirrored.Filled.ViewList
-                                        } else {
-                                            Icons.Filled.GridView
-                                        },
-                                        contentDescription = "Switch View",
-                                        onClick = viewModel::toggleViewMode
-                                    )
-                                    if (reclaimableBytes > 0L && hideFreeSpaceBanner) {
-                                        ArzhivaGlassIconButton(
-                                            icon = Icons.Filled.CleaningServices,
-                                            contentDescription = "Show Free Space",
-                                            tone = ArzhivaTone.TEAL,
-                                            onClick = { viewModel.setHideFreeSpaceBanner(false) }
-                                        )
-                                    }
+                                } else if (!state.isTelegramConfigured) {
                                     ArzhivaGlassIconButton(
                                         icon = Icons.Filled.Search,
                                         contentDescription = stringResource(Res.string.files_search),
                                         onClick = onOpenSearch
                                     )
-                                    Box {
-                                        ArzhivaGlassIconButton(
-                                            icon = Icons.AutoMirrored.Filled.Sort,
-                                            contentDescription = stringResource(Res.string.files_sort),
-                                            onClick = { showSortMenu = true }
-                                        )
-                                        SortMenu(
-                                            expanded = showSortMenu,
-                                            current = state.sortField,
-                                            direction = state.sortDirection,
-                                            onDismiss = { showSortMenu = false },
-                                            onSelect = { field, direction ->
-                                                showSortMenu = false
-                                                viewModel.setSort(field, direction)
+                                    ArzhivaPrimaryButton(
+                                        text = stringResource(Res.string.common_sign_in),
+                                        onClick = onConnectTelegram,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                } else {
+                                    ArzhivaActionPill(height = 38.dp) {
+                                        if (!capabilities.supportsPullToRefresh) {
+                                            if (refreshing) {
+                                                Box(
+                                                    modifier = Modifier.size(38.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = palette.accentPrimary
+                                                    )
+                                                }
+                                            } else {
+                                                ArzhivaActionSegment(
+                                                    icon = Icons.Rounded.Refresh,
+                                                    contentDescription = stringResource(Res.string.common_refresh),
+                                                    size = 38.dp,
+                                                    onClick = viewModel::refresh
+                                                )
                                             }
+                                            ArzhivaActionDivider()
+                                        }
+                                        ArzhivaActionSegment(
+                                            icon = if (state.viewMode == ViewMode.GRID) {
+                                                Icons.AutoMirrored.Filled.ViewList
+                                            } else {
+                                                Icons.Filled.GridView
+                                            },
+                                            contentDescription = stringResource(Res.string.common_switch_view),
+                                            size = 38.dp,
+                                            onClick = viewModel::toggleViewMode
                                         )
+                                        if (reclaimableBytes > 0L && hideFreeSpaceBanner) {
+                                            ArzhivaActionDivider()
+                                            ArzhivaActionSegment(
+                                                icon = Icons.Filled.CleaningServices,
+                                                contentDescription = stringResource(Res.string.common_show_free_space),
+                                                tone = ArzhivaTone.TEAL,
+                                                size = 38.dp,
+                                                onClick = { viewModel.setHideFreeSpaceBanner(false) }
+                                            )
+                                        }
+                                        ArzhivaActionDivider()
+                                        ArzhivaActionSegment(
+                                            icon = Icons.Filled.Search,
+                                            contentDescription = stringResource(Res.string.files_search),
+                                            size = 38.dp,
+                                            onClick = onOpenSearch
+                                        )
+                                        if (!isDesktopWide) {
+                                            ArzhivaActionDivider()
+                                            ArzhivaActionSegment(
+                                                icon = Icons.Outlined.DeleteOutline,
+                                                contentDescription = stringResource(Res.string.nav_trash),
+                                                size = 38.dp,
+                                                onClick = onOpenTrash
+                                            )
+                                        }
+                                        ArzhivaActionDivider()
+                                        Box {
+                                            ArzhivaActionSegment(
+                                                icon = Icons.AutoMirrored.Filled.Sort,
+                                                contentDescription = stringResource(Res.string.files_sort),
+                                                size = 38.dp,
+                                                onClick = { showSortMenu = true }
+                                            )
+                                            SortMenu(
+                                                expanded = showSortMenu,
+                                                current = state.sortField,
+                                                direction = state.sortDirection,
+                                                onDismiss = { showSortMenu = false },
+                                                onSelect = { field, direction ->
+                                                    showSortMenu = false
+                                                    viewModel.setSort(field, direction)
+                                                }
+                                            )
+                                        }
                                     }
                                     if (isDesktopWide) {
                                         Box {
@@ -806,12 +963,23 @@ fun FilesScreen(
                         ) {
                             if (storageSources.isNotEmpty()) {
                                 val selectedSourceId = multiSourceState.activeSource?.id
-                                    ?: activeChannelId?.let { "tg:$it" }
-                                    ?: storageSources.firstOrNull { it.type == StorageProviderType.TELEGRAM }?.id
+                                    ?: if (state.isTelegramConfigured) {
+                                        activeChannelId?.let { "tg:$it" }
+                                            ?: storageSources.firstOrNull { it.type == StorageProviderType.TELEGRAM }?.id
+                                    } else null
                                 SourceSwitcherStrip(
                                     sources = storageSources,
                                     selectedSourceId = selectedSourceId,
-                                    onSelectSource = viewModel::selectSource,
+                                    isTelegramConfigured = state.isTelegramConfigured,
+                                    onSelectSource = { source ->
+                                        if (!state.isTelegramConfigured &&
+                                            (source.type == StorageProviderType.TELEGRAM || source.id.startsWith("telegram"))
+                                        ) {
+                                            onConnectTelegram()
+                                        } else {
+                                            viewModel.selectSource(source)
+                                        }
+                                    },
                                     onAddCloud = { showAddCloudDialog = true }
                                 )
                             }
@@ -832,16 +1000,33 @@ fun FilesScreen(
                                     onRequestThumbnail = viewModel::requestExternalThumbnail,
                                     onCreateFolder = viewModel::createSourceFolder,
                                     onRenameEntry = viewModel::renameSourceEntry,
-                                    onDeleteEntry = viewModel::deleteSourceEntry,
+                                    onDeleteEntry = { entry -> viewModel.deleteSourceEntry(entry) },
                                     onTransferEntry = viewModel::transferEntryToSource,
-                                    onUploadEntries = viewModel::uploadEntriesToSource,
-                                    onRequestUploadReview = viewModel::requestCrossSourceUploadReview,
+                                    onUploadEntries = { entries, dest, mode ->
+                                        if (!state.isTelegramConfigured &&
+                                            (dest.type == StorageProviderType.TELEGRAM || dest.id.startsWith("telegram"))
+                                        ) {
+                                            onConnectTelegram()
+                                        } else {
+                                            viewModel.uploadEntriesToSource(entries, dest, mode)
+                                        }
+                                    },
+                                    onRequestUploadReview = { entries, dest, mode, multi ->
+                                        if (!state.isTelegramConfigured &&
+                                            (dest.type == StorageProviderType.TELEGRAM || dest.id.startsWith("telegram"))
+                                        ) {
+                                            onConnectTelegram()
+                                        } else {
+                                            viewModel.requestCrossSourceUploadReview(entries, dest, mode, multi)
+                                        }
+                                    },
                                     onToggleSelect = viewModel::toggleSourceSelection,
                                     onToggleSelectAll = viewModel::toggleSelectAllSourceEntries,
                                     onClearSelection = viewModel::clearSourceSelection,
-                                    onDeleteSelected = viewModel::deleteSelectedSourceEntries,
+                                    onDeleteSelected = { viewModel.deleteSelectedSourceEntries() },
                                     onToggleShowHidden = viewModel::toggleSourceShowHidden,
                                     onSelectDeviceCategory = viewModel::selectDeviceCategory,
+                                    onSelectCloudCategory = viewModel::selectCloudCategory,
                                     onToggleCategoryGridView = viewModel::toggleCategoryGridView,
                                     onPickSystemFiles = onPickUploads,
                                     onPickSystemFolder = onPickUploadFolder,
@@ -849,11 +1034,49 @@ fun FilesScreen(
                                     onSendMultipleViaLocalSend = viewModel::sendEntriesViaLocalSend,
                                     onOpenNearby = onOpenNearby,
                                     onAddCloud = { showAddCloudDialog = true },
+                                    onOpenDeviceTrash = onOpenDeviceTrash,
                                     reclaimableLocalBytes = reclaimableBytes,
                                     hideFreeSpaceBanner = hideFreeSpaceBanner,
                                     onDismissFreeSpaceBanner = { viewModel.setHideFreeSpaceBanner(true) },
-                                    onFreeUpBackedUpSpace = { confirmFreeAllSpace = true }
+                                    onFreeUpBackedUpSpace = { confirmFreeAllSpace = true },
+                                    onChangeSort = viewModel::setSourceSort,
+                                    onCopyEntries = viewModel::copySourceEntries,
+                                    onCutEntries = viewModel::cutSourceEntries,
+                                    onPasteClipboard = viewModel::pasteLocalClipboard,
+                                    onClearClipboard = viewModel::clearLocalClipboard,
+                                    onShareEntries = viewModel::shareSourceEntries,
+                                    onCompressEntries = viewModel::compressSourceEntries,
+                                    onExtractZipEntry = viewModel::extractZipEntry,
+                                    onComputeEntrySha256 = viewModel::computeEntrySha256,
+                                    downloadsHubContent = if (downloaderViewModel != null && downloaderState != null) {
+                                        {
+                                            DownloadsHubSection(
+                                                state = downloaderState,
+                                                viewModel = downloaderViewModel,
+                                                onOpenLocalFile = onOpenLocalFile
+                                            )
+                                        }
+                                    } else null
                                 )
+                            } else if (!state.isTelegramConfigured) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(
+                                            start = 24.dp,
+                                            end = 24.dp,
+                                            bottom = padding.calculateBottomPadding() + LocalBottomBarInset.current
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    ArzhivaEmptyState(
+                                        icon = Icons.Outlined.CloudUpload,
+                                        title = stringResource(Res.string.home_connect_tg_title),
+                                        description = stringResource(Res.string.files_connect_tg_desc),
+                                        actionLabel = stringResource(Res.string.common_sign_in_telegram),
+                                        onAction = onConnectTelegram
+                                    )
+                                }
                             } else {
                             MyDataFilterStrip(
                                 selected = state.activeFilter,
@@ -863,10 +1086,10 @@ fun FilesScreen(
                             if (reclaimableBytes > 0L && !hideFreeSpaceBanner) {
                                 ArzhivaInlineBanner(
                                     title = "${Formatters.bytes(reclaimableBytes)} already backed up in Telegram",
-                                    subtitle = "Remove local device copies while keeping cloud backups safe.",
+                                    subtitle = stringResource(Res.string.files_free_device_subtitle_alt),
                                     icon = Icons.Filled.CleaningServices,
                                     tone = ArzhivaTone.TEAL,
-                                    actionLabel = "Free Space",
+                                    actionLabel = stringResource(Res.string.common_free_space_short),
                                     onAction = { confirmFreeAllSpace = true },
                                     onDismiss = { viewModel.setHideFreeSpaceBanner(true) },
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -1243,9 +1466,12 @@ fun FilesScreen(
             )
         } else {
             ConfirmDialog(
-                title = "Delete ${state.selectionCount} ${if (state.selectionCount == 1) "item" else "items"}?",
+                title = stringResource(
+                    if (state.selectionCount == 1) Res.string.common_delete_count_title else Res.string.common_delete_count_title_plural,
+                    state.selectionCount
+                ),
                 message = "Selected items have not been uploaded to Telegram and will be removed from ARZHIVA.",
-                confirmLabel = "Delete",
+                confirmLabel = stringResource(Res.string.common_delete),
                 destructive = true,
                 onConfirm = {
                     confirmTrash = false
@@ -1258,9 +1484,9 @@ fun FilesScreen(
 
     if (confirmFreeAllSpace) {
         ConfirmDialog(
-            title = "Free ${Formatters.bytes(reclaimableBytes)} on this device?",
+            title = stringResource(Res.string.home_free_confirm_title, Formatters.bytes(reclaimableBytes)),
             message = "Files verified in your Telegram drive will be removed from device storage only. Cloud copies remain safe.",
-            confirmLabel = "Free Space",
+            confirmLabel = stringResource(Res.string.common_free_space_short),
             destructive = true,
             onConfirm = {
                 confirmFreeAllSpace = false

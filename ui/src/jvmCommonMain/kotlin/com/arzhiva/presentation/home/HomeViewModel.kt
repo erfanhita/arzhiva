@@ -37,8 +37,10 @@ import com.arzhiva.domain.repository.SyncRepository
 import com.arzhiva.domain.repository.TelegramAuthRepository
 import com.arzhiva.domain.repository.TransferRepository
 import com.arzhiva.domain.repository.TrashRepository
+import com.arzhiva.domain.storage.StorageProviderType
 import com.arzhiva.domain.storage.StorageSource
 import com.arzhiva.domain.usecase.ObserveStorageInsightsUseCase
+import com.arzhiva.presentation.common.CloudStorageUsage
 import com.arzhiva.presentation.common.UiText
 import com.arzhiva.presentation.common.toUiText
 import com.arzhiva.presentation.components.dialog.UploadReviewUiState
@@ -58,6 +60,9 @@ import com.arzhiva.resources.home_nothing_new_to_back_up
 import com.arzhiva.resources.home_queued_files
 import com.arzhiva.resources.home_switched_drive
 import com.arzhiva.resources.message_moved_to_trash_count
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +71,10 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -77,6 +85,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -87,6 +96,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
@@ -114,10 +124,82 @@ class HomeViewModel(
     private val _scanning = MutableStateFlow(false)
     private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
     private val _selectedFilter = MutableStateFlow(MyDataFilter.ALL)
+    private val _cloudQuotas = MutableStateFlow<Map<String, CloudStorageUsage>>(emptyMap())
 
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
     val messages: SharedFlow<UiText> = _messages.asSharedFlow()
     val selectedFilter: StateFlow<MyDataFilter> = _selectedFilter.asStateFlow()
+
+    private val dispatchersProvider = dispatchers
+    private var quotaRefreshJob: Job? = null
+
+    private val enabledSources: Flow<List<StorageSource>> =
+        storageSourceRepository?.observeEnabledSources() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    init {
+        viewModelScope.launch(dispatchersProvider.io) {
+            if (settingsRepository.preferences.first().onboardingComplete) {
+                runCatching { fileRepository.reconcileActiveLocalCopies() }
+            }
+        }
+        if (storageSourceRepository != null) {
+            viewModelScope.launch {
+                enabledSources
+                    .map { list ->
+                        list.filter { it.type != StorageProviderType.LOCAL && it.type != StorageProviderType.TELEGRAM }
+                    }
+                    .distinctUntilChanged()
+                    .collectLatest { cloudSources ->
+                        fetchCloudQuotas(cloudSources)
+                    }
+            }
+        }
+    }
+
+    fun markSupportedDevelopment() {
+        viewModelScope.launch {
+            settingsRepository.update { it.copy(hasSupportedDevelopment = true) }
+        }
+    }
+
+    fun refreshCloudQuotas() {
+        val repo = storageSourceRepository ?: return
+        quotaRefreshJob?.cancel()
+        quotaRefreshJob = viewModelScope.launch {
+            val cloudSources = runCatching {
+                repo.observeEnabledSources().first()
+                    .filter { it.type != StorageProviderType.LOCAL && it.type != StorageProviderType.TELEGRAM }
+            }.getOrDefault(emptyList())
+            fetchCloudQuotas(cloudSources)
+        }
+    }
+
+    private suspend fun fetchCloudQuotas(cloudSources: List<StorageSource>) {
+        val repo = storageSourceRepository ?: return
+        if (cloudSources.isEmpty()) {
+            _cloudQuotas.value = emptyMap()
+            return
+        }
+        val fetched = coroutineScope {
+            cloudSources.map { src ->
+                async(dispatchersProvider.io) {
+                    val space = withTimeoutOrNull(8_000L) {
+                        runCatching { repo.freeAndTotalBytes(src.id) }.getOrNull()
+                    }
+                    space?.let { (free, total) ->
+                        if (total > 0L) {
+                            src.id to CloudStorageUsage(
+                                usedBytes = (total - free).coerceAtLeast(0L),
+                                totalBytes = total,
+                                freeBytes = free.coerceAtLeast(0L)
+                            )
+                        } else null
+                    }
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
+        _cloudQuotas.value = fetched
+    }
 
     val viewMode: StateFlow<ViewMode> = settingsRepository.preferences
         .map { it.viewMode }
@@ -142,8 +224,36 @@ class HomeViewModel(
 
     private val activeDrive: Flow<DriveChannel?> = channelRepository.observeActiveChannel()
 
-    private val enabledSources: Flow<List<StorageSource>> =
-        storageSourceRepository?.observeEnabledSources() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    private val deviceStorageInfo: Flow<DeviceStorageInfo?> = enabledSources.map { sources ->
+        val repo = storageSourceRepository ?: return@map null
+        withContext(Dispatchers.IO) {
+            val space = runCatching {
+                repo.freeAndTotalBytes(StorageSourceRepository.LOCAL_DEVICE_SOURCE_ID)
+            }.getOrNull()
+                ?: return@withContext null
+            val downloadsDir = sources
+                .firstOrNull { it.id == StorageSourceRepository.LOCAL_DOWNLOADS_SOURCE_ID }
+                ?.rootPath
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::File)
+            var dlCount = 0
+            var dlBytes = 0L
+            if (downloadsDir != null && downloadsDir.isDirectory) {
+                downloadsDir.walkTopDown().forEach { f ->
+                    if (f.isFile) {
+                        dlCount++
+                        dlBytes += f.length()
+                    }
+                }
+            }
+            DeviceStorageInfo(
+                freeBytes = space.first,
+                totalBytes = space.second,
+                downloadsCount = dlCount,
+                downloadsBytes = dlBytes
+            )
+        }
+    }
 
     val driveCount: StateFlow<Int> = channelRepository.observeChannels()
         .map { it.size }
@@ -197,8 +307,12 @@ class HomeViewModel(
         backupRepository.observeLastBackupAt()
     ) { totals, slices, lastBackupAt -> Triple(totals, slices, lastBackupAt) }
 
+    private val sourcesAndQuotas = combine(enabledSources, _cloudQuotas) { sources, quotas ->
+        sources to quotas
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
-        combine(countsAndStorage, enabledSources) { a, b -> a to b },
+        combine(countsAndStorage, sourcesAndQuotas, deviceStorageInfo) { a, sq, dev -> Triple(a, sq, dev) },
         fileRepository.observeRecent(12),
         fileRepository.observeFavoriteFolders(),
         transferRepository.observeActiveCount(),
@@ -229,44 +343,52 @@ class HomeViewModel(
                 prefs.showHiddenFiles,
                 prefs.showRecentFiles,
                 BackupGate.hold(prefs, network, charging),
-                prefs.onboardingComplete
+                prefs.onboardingComplete,
+                prefs.hasSupportedDevelopment
             )
         }
-    ) { (countsWithStorage, sources), recents, favorites, activeTransfers, misc ->
+    ) { (countsWithStorage, sourcesWithQuotas, deviceStorage), recents, favorites, activeTransfers, misc ->
+        val (sources, cloudQuotas) = sourcesWithQuotas
         val (counts, storage, lastBackupAt) = countsWithStorage
         val (syncing, session, connection, network, missing, drive) = misc
         val appLockEnabled = misc.appLockEnabled
         val showArchived = misc.showArchivedSection
         val showHidden = misc.showHiddenSection
+        val configured = misc.isTelegramConfigured
         HomeUiState(
             loading = false,
             connection = connection,
             offline = network == NetworkStatus.UNAVAILABLE,
-            totalFiles = counts.total,
-            remoteBytes = counts.remoteBytes,
-            backedUpCount = counts.backedUp,
-            pendingCount = counts.pending,
-            localOnlyCount = counts.localOnly,
-            failedCount = counts.failed,
-            recentFiles = recents,
-            favoriteFolders = favorites,
-            activeBackup = session,
-            missingPermissions = missing,
-            backupFoldersSelected = drive?.activeBackupFolders?.isNotEmpty() == true,
-            activeChannel = drive,
-            storage = storage,
+            totalFiles = if (configured) counts.total else 0,
+            remoteBytes = if (configured) counts.remoteBytes else 0L,
+            backedUpCount = if (configured) counts.backedUp else 0,
+            pendingCount = if (configured) counts.pending else 0,
+            localOnlyCount = if (configured) counts.localOnly else 0,
+            failedCount = if (configured) counts.failed else 0,
+            recentFiles = if (configured) recents else emptyList(),
+            favoriteFolders = if (configured) favorites else emptyList(),
+            activeBackup = if (configured) session else null,
+            missingPermissions = if (configured && misc.autoBackupEnabled) missing else emptyList(),
+            backupFoldersSelected = configured && drive?.activeBackupFolders?.isNotEmpty() == true,
+            activeChannel = if (configured) drive else null,
+            storage = if (configured) storage else emptyList(),
             autoBackupEnabled = misc.autoBackupEnabled,
-            lastBackupAt = lastBackupAt,
+            lastBackupAt = if (configured) lastBackupAt else null,
             appLockEnabled = appLockEnabled,
-            rebuilding = syncing,
+            rebuilding = configured && syncing,
             showArchivedSection = showArchived,
             showHiddenSection = showHidden,
             showRecentSection = misc.showRecentSection,
             activeTransferCount = activeTransfers,
-            offlineBytes = counts.offlineBytes,
-            backupHold = misc.backupHold,
-            sources = sources,
-            isTelegramConfigured = misc.isTelegramConfigured || drive != null
+            offlineBytes = if (configured) counts.offlineBytes else 0L,
+            backupHold = if (configured && misc.autoBackupEnabled) misc.backupHold else null,
+            sources = if (configured) sources else sources.filter {
+                it.type != StorageProviderType.TELEGRAM
+            },
+            deviceStorage = deviceStorage,
+            isTelegramConfigured = configured,
+            hasSupportedDevelopment = misc.hasSupportedDevelopment,
+            cloudQuotas = cloudQuotas
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 

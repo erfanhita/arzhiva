@@ -46,6 +46,20 @@ import com.arzhiva.presentation.designsystem.icons.filled.CloudUpload
 import com.arzhiva.presentation.designsystem.icons.filled.Folder
 import com.arzhiva.presentation.designsystem.icons.outlined.Description
 import java.text.NumberFormat
+import java.util.Locale
+import com.arzhiva.resources.Res
+import org.jetbrains.compose.resources.stringResource
+import com.arzhiva.resources.common_cancel
+import com.arzhiva.resources.common_change
+import com.arzhiva.resources.common_start_upload
+import com.arzhiva.resources.dlg_checking_files
+import com.arzhiva.resources.dlg_large_upload
+import com.arzhiva.resources.dlg_move_free_desc
+import com.arzhiva.resources.dlg_move_free_title
+import com.arzhiva.resources.dlg_no_uploadable_files
+import com.arzhiva.resources.dlg_upload_keep_desc
+import com.arzhiva.resources.dlg_upload_keep_title
+import com.arzhiva.resources.dlg_upload_to_dest
 
 data class UploadReviewUiState(
     val destinationName: String,
@@ -76,6 +90,7 @@ fun UploadReviewDialog(
     val summary = state.summary
     val effectiveActionLabel = when {
         state.deleteAfterUpload && state.allowDeleteAfterUpload -> "Move & Free Space"
+        state.actionLabel == "Start Upload" -> stringResource(Res.string.common_start_upload)
         else -> state.actionLabel
     }
 
@@ -86,18 +101,18 @@ fun UploadReviewDialog(
         } else {
             "Confirm Upload"
         },
-        subtitle = "To ${state.destinationName}",
+        subtitle = stringResource(Res.string.dlg_upload_to_dest, state.destinationName),
         maxWidth = 480.dp,
         actions = {
             if (state.canChangeDestination && onChangeDestination != null) {
                 ArzhivaSecondaryButton(
-                    text = "Change",
+                    text = stringResource(Res.string.common_change),
                     onClick = onChangeDestination
                 )
                 Spacer(Modifier.weight(1f))
             }
             ArzhivaSecondaryButton(
-                text = "Cancel",
+                text = stringResource(Res.string.common_cancel),
                 onClick = onDismiss
             )
             Spacer(Modifier.width(8.dp))
@@ -129,7 +144,7 @@ fun UploadReviewDialog(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Checking files…",
+                            text = stringResource(Res.string.dlg_checking_files),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.inkPrimary
@@ -199,7 +214,7 @@ fun UploadReviewDialog(
                             }
                             if (summary.isLargeBatch) {
                                 ArzhivaBadgeChip(
-                                    text = "Large upload",
+                                    text = stringResource(Res.string.dlg_large_upload),
                                     tone = ArzhivaTone.AMBER
                                 )
                             }
@@ -226,14 +241,14 @@ fun UploadReviewDialog(
                 if (state.allowDeleteAfterUpload && onDeleteAfterUploadChange != null && summary.totalFiles > 0) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         UploadModeChoiceRow(
-                            title = "Upload & Keep on Device",
-                            subtitle = "Keeps original files on your phone or PC as a backup copy.",
+                            title = stringResource(Res.string.dlg_upload_keep_title),
+                            subtitle = stringResource(Res.string.dlg_upload_keep_desc),
                             selected = !state.deleteAfterUpload,
                             onClick = { onDeleteAfterUploadChange(false) }
                         )
                         UploadModeChoiceRow(
-                            title = "Move to Cloud & Free Space",
-                            subtitle = "Automatically deletes original local files once verified on cloud.",
+                            title = stringResource(Res.string.dlg_move_free_title),
+                            subtitle = stringResource(Res.string.dlg_move_free_desc),
                             selected = state.deleteAfterUpload,
                             highlightAmber = true,
                             onClick = { onDeleteAfterUploadChange(true) }
@@ -295,7 +310,7 @@ fun UploadReviewDialog(
                     }
                 } else if (summary.totalFiles == 0) {
                     Text(
-                        text = "No uploadable files were found in this selection.",
+                        text = stringResource(Res.string.dlg_no_uploadable_files),
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.inkSecondary
                     )
@@ -305,7 +320,7 @@ fun UploadReviewDialog(
     }
 }
 
-private fun formatCount(value: Int): String = NumberFormat.getIntegerInstance().format(value)
+private fun formatCount(value: Int): String = NumberFormat.getIntegerInstance(Locale.US).format(value)
 
 @Composable
 private fun UploadModeChoiceRow(

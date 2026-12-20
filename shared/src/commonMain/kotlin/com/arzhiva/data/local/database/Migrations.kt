@@ -6,6 +6,47 @@ import androidx.sqlite.execSQL
 import com.arzhiva.core.files.MimeTypes
 import com.arzhiva.domain.model.FileCategory
 
+val MIGRATION_21_22 = object : Migration(21, 22) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            """CREATE TABLE IF NOT EXISTS `media_downloads` (
+                `id` TEXT NOT NULL,
+                `url` TEXT NOT NULL,
+                `title` TEXT NOT NULL,
+                `uploader` TEXT,
+                `thumbnailUrl` TEXT,
+                `extractorName` TEXT NOT NULL,
+                `sourceKind` TEXT NOT NULL,
+                `formatId` TEXT NOT NULL,
+                `formatLabel` TEXT NOT NULL,
+                `outputExt` TEXT NOT NULL,
+                `totalBytes` INTEGER NOT NULL,
+                `downloadedBytes` INTEGER NOT NULL,
+                `progressPercent` REAL NOT NULL,
+                `speedBytesPerSecond` INTEGER NOT NULL,
+                `etaSeconds` INTEGER,
+                `status` TEXT NOT NULL,
+                `localPath` TEXT,
+                `destinationSourceId` TEXT,
+                `destinationFolderPath` TEXT NOT NULL,
+                `autoUploadToCloud` INTEGER NOT NULL,
+                `uploadErrorMessage` TEXT,
+                `errorMessage` TEXT,
+                `createdAt` INTEGER NOT NULL,
+                `updatedAt` INTEGER NOT NULL,
+                `completedAt` INTEGER,
+                PRIMARY KEY(`id`)
+            )"""
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_media_downloads_status` ON `media_downloads` (`status`)"
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_media_downloads_createdAt` ON `media_downloads` (`createdAt`)"
+        )
+    }
+}
+
 val MIGRATION_20_21 = object : Migration(20, 21) {
     override fun migrate(connection: SQLiteConnection) {
         connection.execSQL(
@@ -475,6 +516,22 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+val MIGRATION_22_23 = object : Migration(22, 23) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `media_downloads` ADD COLUMN `canonicalUrl` TEXT NOT NULL DEFAULT ''")
+        connection.execSQL("UPDATE `media_downloads` SET `canonicalUrl` = `url` WHERE `canonicalUrl` = ''")
+        connection.execSQL("ALTER TABLE `media_downloads` ADD COLUMN `connectionCount` INTEGER NOT NULL DEFAULT 8")
+        connection.execSQL("ALTER TABLE `media_downloads` ADD COLUMN `activeConnections` INTEGER NOT NULL DEFAULT 0")
+        connection.execSQL("ALTER TABLE `media_downloads` ADD COLUMN `segmentsJson` TEXT")
+        connection.execSQL("ALTER TABLE `media_downloads` ADD COLUMN `etag` TEXT")
+        connection.execSQL("ALTER TABLE `media_downloads` ADD COLUMN `actualSha256` TEXT")
+        connection.execSQL("ALTER TABLE `media_downloads` ADD COLUMN `replaceExisting` INTEGER NOT NULL DEFAULT 0")
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_media_downloads_canonicalUrl` ON `media_downloads` (`canonicalUrl`)"
+        )
+    }
+}
+
 val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_1_2,
     MIGRATION_2_3,
@@ -495,5 +552,7 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_17_18,
     MIGRATION_18_19,
     MIGRATION_19_20,
-    MIGRATION_20_21
+    MIGRATION_20_21,
+    MIGRATION_21_22,
+    MIGRATION_22_23
 )

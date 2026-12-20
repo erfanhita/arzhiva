@@ -5,13 +5,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import com.arzhiva.core.common.AppError
+import com.arzhiva.core.common.AppResult
 import com.arzhiva.desktop.BuildInfo
 import com.arzhiva.desktop.files.DesktopFileRevealer
 import com.arzhiva.desktop.files.DesktopStandardFolderPaths
+import com.arzhiva.domain.storage.GoogleDriveCredentialsConfig
+import com.arzhiva.domain.storage.GoogleDriveOAuthClientConfig
 import com.arzhiva.presentation.platform.system.DeleteConsentLauncher
 import com.arzhiva.presentation.platform.system.DeviceOwnerGate
 import com.arzhiva.presentation.platform.picker.FilePicker
 import com.arzhiva.presentation.platform.system.FileSharer
+import com.arzhiva.presentation.platform.system.GoogleDriveAuthLauncher
+import com.arzhiva.presentation.platform.system.LocalGoogleDriveAuthLauncher
+import com.arzhiva.presentation.platform.system.LocalGoogleDriveOAuthClientConfig
+import com.arzhiva.providers.googledrive.GoogleDriveLoopbackAuthServer
+import com.arzhiva.providers.googledrive.GoogleDriveOAuthFlow
 import com.arzhiva.presentation.platform.picker.FolderPicker
 import com.arzhiva.presentation.platform.picker.ImagePicker
 import com.arzhiva.presentation.platform.system.LocalAppIcon
@@ -62,6 +71,8 @@ import org.koin.compose.koinInject
 fun ProvideDesktopPlatformActions(content: @Composable () -> Unit) {
     val capabilities = koinInject<PlatformCapabilities>()
     val folderPaths = koinInject<DesktopStandardFolderPaths>()
+    val googleDriveClientConfig = koinInject<GoogleDriveOAuthClientConfig>()
+    val googleDriveOAuthFlow = koinInject<GoogleDriveOAuthFlow>()
     val standardFolders = remember(folderPaths) {
         listOfNotNull(
             folderPaths.pictures?.let { StandardFolderOption(Res.string.backup_folder_pictures, it) },
@@ -184,7 +195,87 @@ fun ProvideDesktopPlatformActions(content: @Composable () -> Unit) {
         )
     }
 
+    val googleDriveAuthLauncher = remember(googleDriveOAuthFlow) {
+        GoogleDriveAuthLauncher { request ->
+            val clientId = request.clientId.trim()
+            if (clientId.isBlank()) {
+                return@GoogleDriveAuthLauncher AppResult.Failure(
+                    AppError.AuthenticationFailed("Google OAuth Client ID is required.")
+                )
+            }
+            val scope = if (request.useFullDriveScope) {
+                GoogleDriveCredentialsConfig.FULL_DRIVE_SCOPE
+            } else {
+                GoogleDriveCredentialsConfig.DRIVE_FILE_SCOPE
+            }
+            val verifier = googleDriveOAuthFlow.generateCodeVerifier()
+            val challenge = googleDriveOAuthFlow.computeCodeChallenge(verifier)
+            val state = googleDriveOAuthFlow.generateState()
+            val loopback = GoogleDriveLoopbackAuthServer()
+            val redirectUri = try {
+                loopback.start(state)
+            } catch (e: Exception) {
+                loopback.close()
+                return@GoogleDriveAuthLauncher AppResult.Failure(
+                    AppError.TransferFailed(e.message ?: "Could not start local OAuth listener.")
+                )
+            }
+            val authUrl = googleDriveOAuthFlow.buildAuthorizationUrl(
+                clientId = clientId,
+                redirectUri = redirectUri,
+                scope = scope,
+                codeChallenge = challenge,
+                state = state
+            )
+            val opened = runCatching {
+                Desktop.getDesktop().browse(URI(authUrl))
+                true
+            }.getOrDefault(false)
+            if (!opened) {
+                loopback.close()
+                return@GoogleDriveAuthLauncher AppResult.Failure(
+                    AppError.UnsupportedOperation("Could not open your system browser for Google sign-in.")
+                )
+            }
+            val codeRes = loopback.awaitAuthorizationCode()
+            val code = when (codeRes) {
+                is AppResult.Success -> codeRes.value
+                is AppResult.Failure -> return@GoogleDriveAuthLauncher codeRes
+            }
+            val tokenRes = googleDriveOAuthFlow.exchangeCodeForTokens(
+                clientId = clientId,
+                clientSecret = request.clientSecret.trim(),
+                code = code,
+                codeVerifier = verifier,
+                redirectUri = redirectUri
+            )
+            val tokens = when (tokenRes) {
+                is AppResult.Success -> tokenRes.value
+                is AppResult.Failure -> return@GoogleDriveAuthLauncher tokenRes
+            }
+            val email = (googleDriveOAuthFlow.fetchDriveAbout(tokens.accessToken) as? AppResult.Success)
+                ?.value?.user?.emailAddress.orEmpty()
+            AppResult.Success(
+                GoogleDriveCredentialsConfig(
+                    clientId = clientId,
+                    clientSecret = request.clientSecret.trim(),
+                    accessToken = tokens.accessToken,
+                    refreshToken = tokens.refreshToken,
+                    expiresAtEpochSec = tokens.expiresAtEpochSec,
+                    scope = tokens.scope.ifBlank { scope },
+                    accountEmail = email,
+                    rootFolderName = request.rootFolderName.ifBlank {
+                        GoogleDriveCredentialsConfig.DEFAULT_ROOT_FOLDER_NAME
+                    },
+                    useFullDriveScope = request.useFullDriveScope
+                )
+            )
+        }
+    }
+
     CompositionLocalProvider(
+        LocalGoogleDriveAuthLauncher provides googleDriveAuthLauncher,
+        LocalGoogleDriveOAuthClientConfig provides googleDriveClientConfig,
         LocalAppIcon provides appIcon,
         LocalStandardFolders provides standardFolders,
         LocalUrlOpener provides urlOpener,

@@ -7,12 +7,14 @@ import com.arzhiva.domain.model.FileQuerySpec
 import com.arzhiva.domain.model.FileSortField
 import com.arzhiva.domain.model.SortDirection
 import com.arzhiva.domain.repository.FileRepository
+import com.arzhiva.domain.repository.SettingsRepository
 import com.arzhiva.domain.repository.StorageSourceRepository
 import com.arzhiva.domain.repository.TagRepository
 import com.arzhiva.domain.repository.TransferRepository
 import com.arzhiva.domain.repository.TrashRepository
 import com.arzhiva.domain.repository.UnifiedSearchHit
 import com.arzhiva.domain.repository.UnifiedSearchRepository
+import com.arzhiva.domain.storage.StorageProviderType
 import com.arzhiva.domain.usecase.MakeAvailableOfflineUseCase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -43,7 +45,8 @@ class SearchViewModel(
     private val makeAvailableOffline: MakeAvailableOfflineUseCase,
     private val unifiedSearchRepository: UnifiedSearchRepository? = null,
     private val tagRepository: TagRepository? = null,
-    private val storageSourceRepository: StorageSourceRepository? = null
+    private val storageSourceRepository: StorageSourceRepository? = null,
+    private val settingsRepository: SettingsRepository? = null
 ) : ViewModel() {
 
     private val selection = MutableStateFlow<Set<String>>(emptySet())
@@ -56,20 +59,29 @@ class SearchViewModel(
     private val selectedTagId = MutableStateFlow<String?>(null)
     private val searching = MutableStateFlow(false)
 
-    private val availableSources = (storageSourceRepository?.observeEnabledSources() ?: flowOf(emptyList()))
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val telegramReady: Flow<Boolean> =
+        settingsRepository?.preferences?.map { it.onboardingComplete }?.distinctUntilChanged()
+            ?: flowOf(true)
+
+    private val availableSources = combine(
+        storageSourceRepository?.observeEnabledSources() ?: flowOf(emptyList()),
+        telegramReady
+    ) { sources, tgReady ->
+        if (tgReady) sources else sources.filter { it.type != StorageProviderType.TELEGRAM }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val availableTags = (tagRepository?.observeAllTags() ?: flowOf(emptyList()))
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val results = combine(
         query.debounce(250.milliseconds).distinctUntilChanged(),
-        filters
-    ) { text, filterValues -> text to filterValues }
-        .flatMapLatest { (text, filterValues) ->
-            if (text.isBlank() && filterValues.category == null &&
+        filters,
+        telegramReady
+    ) { text, filterValues, tgReady -> Triple(text, filterValues, tgReady) }
+        .flatMapLatest { (text, filterValues, tgReady) ->
+            if (!tgReady || (text.isBlank() && filterValues.category == null &&
                 !filterValues.backedUpOnly && !filterValues.notBackedUpOnly &&
-                filterValues.minSizeMb == null
+                filterValues.minSizeMb == null)
             ) {
                 flowOf(emptyList())
             } else {
@@ -94,14 +106,15 @@ class SearchViewModel(
 
     private val folderResults = combine(
         query.debounce(250.milliseconds).distinctUntilChanged(),
-        filters
-    ) { text, filterValues -> text to filterValues }
-        .flatMapLatest { (text, filterValues) ->
+        filters,
+        telegramReady
+    ) { text, filterValues, tgReady -> Triple(text, filterValues, tgReady) }
+        .flatMapLatest { (text, filterValues, tgReady) ->
             val fileOnlyFilterActive = filterValues.category != null ||
                     filterValues.backedUpOnly ||
                     filterValues.notBackedUpOnly ||
                     filterValues.minSizeMb != null
-            if (text.isBlank() || fileOnlyFilterActive) {
+            if (!tgReady || text.isBlank() || fileOnlyFilterActive) {
                 flowOf(emptyList())
             } else {
                 fileRepository.searchFolders(text, showArchived = true)
